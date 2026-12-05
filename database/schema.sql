@@ -111,8 +111,7 @@ CREATE TABLE IF NOT EXISTS migration_runs (
 
 -- ============================================================================
 -- Commercial multi-tenant schema extension
--- Fresh install includes the same additive SQL used for existing installations.
--- Existing databases should import database/migrations/20261205_001_commercial_multitenancy.sql.
+-- Fresh-install schema uses the same additive script as the existing-database migration.
 -- UCC Tuition Manager: commercial multi-tenant foundation
 -- Version: 20261205_001
 -- Target: MySQL 8.0+ / compatible MariaDB (InnoDB, JSON support)
@@ -377,6 +376,20 @@ PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
 SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fee_adjustments' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE fee_adjustments ADD CONSTRAINT fk_fee_adjustments_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
 PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
 SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='api_tokens' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE api_tokens ADD CONSTRAINT fk_api_tokens_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+
+-- Firestore document paths may repeat across centres, so archive uniqueness includes tenant_id.
+SET @ucc_sql = IF(
+ (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='firestore_document_archive' AND INDEX_NAME='uq_archive_tenant_doc')=0
+ AND
+ (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='firestore_document_archive' AND INDEX_NAME='uq_archive_doc')>0,
+ 'ALTER TABLE firestore_document_archive DROP INDEX uq_archive_doc, ADD UNIQUE KEY uq_archive_tenant_doc(tenant_id,collection_path(180),document_id,parent_document_path(80))',
+ IF(
+  (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='firestore_document_archive' AND INDEX_NAME='uq_archive_tenant_doc')=0,
+  'ALTER TABLE firestore_document_archive ADD UNIQUE KEY uq_archive_tenant_doc(tenant_id,collection_path(180),document_id,parent_document_path(80))',
+  'SELECT 1'
+ )
+);
 PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
 
 -- Token membership must belong to the same tenant. Null memberships are retained
