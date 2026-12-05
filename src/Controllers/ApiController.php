@@ -17,6 +17,10 @@ final class ApiController {
     'service'=>'ucc-tuition-web','api_version'=>'1','database'=>$this->databaseStatus()
    ]]);
   }
+  if($method==='POST'&&$path==='/api/v1/auth/invitations/accept'){
+   $body=Request::json();
+   Response::json(['ok'=>true,'data'=>TenantOnboardingService::acceptRegistration((string)($body['token']??''),(string)($body['name']??''),(string)($body['password']??''))],201);
+  }
   if($method==='POST'&&$path==='/api/v1/auth/login')$this->login();
   if($method==='GET'&&$path==='/api/v1/auth/me'){
    $user=Auth::requireApi();Response::json(['ok'=>true,'data'=>$user]);
