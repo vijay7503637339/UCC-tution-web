@@ -33,7 +33,7 @@ final class TenantOnboardingService {
       ->execute([$tenantId]);
    $db->commit();
    return ['user_id'=>$userId,'tenant_id'=>$tenantId,'tenant_name'=>$tenantName];
-  } catch(\\Throwable $e) {
+  } catch(\Throwable $e) {
    if($db->inTransaction())$db->rollBack();
    throw $e;
   }
