@@ -72,6 +72,15 @@ try {
  $_SERVER['HTTP_AUTHORIZATION']='Bearer '.$token;
  if(!Auth::apiUser())throw new RuntimeException('API bearer-token validation failed');
 
+ TenantContext::set(1,$testUserId,'owner');
+ $inviteEmail='ci-invite-'.$suffix.'@example.test';
+ $invite=TenantOnboardingService::invite($inviteEmail,'teacher');
+ $accepted=TenantOnboardingService::acceptRegistration($invite['invitation_token'],'CI Invited Teacher','Invite-Passphrase-'.$suffix);
+ if(($accepted['role']??null)!=='teacher'||empty($accepted['joined']))throw new RuntimeException('Staff invitation registration failed');
+ $inviteRows=TenantOnboardingService::invitations();
+ if(!count(array_filter($inviteRows,static fn($row)=>$row['email']===$inviteEmail&&$row['status']==='accepted')))throw new RuntimeException('Staff invitation status tracking failed');
+
+
  $db->prepare('INSERT INTO tenants(name,slug,timezone,currency,status) VALUES(?,?, "Asia/Kolkata","INR","active")')
   ->execute(['CI Other Centre',$tenantSlug]);
  $otherTenantId=(int)$db->lastInsertId();
@@ -82,8 +91,11 @@ try {
  try{TuitionService::save('students',['name'=>'Cross Tenant Write'], $studentId);}catch(RuntimeException){$blocked=true;}
  if(!$blocked)throw new RuntimeException('Cross-tenant ID overwrite was not blocked');
 
- echo "PASS: MySQL schema, tenant isolation, tenant auth, CRUD, fee adjustments, dashboard, child profiles, attendance, analytics and reminders.\n";
+ echo "PASS: MySQL schema, tenant isolation, tenant auth, staff invitation registration, CRUD, fee adjustments, dashboard, child profiles, attendance, analytics and reminders.\n";
 } finally {
+ $db->prepare("DELETE FROM tenant_invitations WHERE tenant_id=1 AND email LIKE 'ci-invite-%@example.test'")->execute();
+ $db->prepare("DELETE FROM tenant_memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'ci-invite-%@example.test')")->execute();
+ $db->prepare("DELETE FROM users WHERE email LIKE 'ci-invite-%@example.test'")->execute();
  $db->prepare('DELETE FROM api_tokens WHERE user_id IN (SELECT id FROM users WHERE email=?)')->execute([$email]);
  $db->prepare('DELETE FROM tenant_memberships WHERE user_id IN (SELECT id FROM users WHERE email=?)')->execute([$email]);
  $db->prepare('DELETE FROM users WHERE email=?')->execute([$email]);
