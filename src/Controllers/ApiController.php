@@ -75,6 +75,10 @@ final class ApiController {
    $batch=(int)($_GET['batch_id']??0);
    Response::json(['ok'=>true,'data'=>TuitionService::attendanceStudents($batch)]);
   }
+  if($path==='/api/v1/attendance'&&$method==='GET'){
+   Auth::requireApi();Auth::requirePermission('attendance.read');
+   Response::json(['ok'=>true,'data'=>['items'=>TuitionService::all('attendance',$_GET)]]);
+  }
   if(preg_match('#^/api/v1/attendance/([^/]+)$#',$path,$m)&&$method==='GET'){
    Auth::requireApi();Auth::requirePermission('attendance.read');
    $data=TuitionService::find('attendance',rawurldecode($m[1]));
@@ -85,6 +89,17 @@ final class ApiController {
    Auth::requireApi();Auth::requirePermission('attendance.create');
    $data=Request::json();$id=TuitionService::save('attendance',$data);
    Response::json(['ok'=>true,'data'=>['id'=>$id]],201);
+  }
+
+  if(preg_match('#^/api/v1/attendance/([^/]+)$#',$path,$m)&&$method==='PUT'){
+   Auth::requireApi();Auth::requirePermission('attendance.update');
+   $data=Request::json();$id=TuitionService::save('attendance',$data,rawurldecode($m[1]));
+   Response::json(['ok'=>true,'data'=>['id'=>$id]]);
+  }
+  if(preg_match('#^/api/v1/attendance/([^/]+)$#',$path,$m)&&$method==='DELETE'){
+   Auth::requireApi();Auth::requirePermission('attendance.delete');
+   TuitionService::delete('attendance',rawurldecode($m[1]));
+   Response::json(['ok'=>true,'data'=>['deleted'=>true]]);
   }
 
   if(preg_match('#^/api/v1/([a-z-]+)(?:/([^/]+))?$#',$path,$m)){
