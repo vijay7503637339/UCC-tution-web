@@ -12,6 +12,7 @@ $db=Database::connection();
 $suffix=(string)random_int(100000,999999);
 $teacherId=(int)('91'.$suffix);
 $batchId=(int)('92'.$suffix);
+$unassignedBatchId=(int)('920'.$suffix);
 $studentId=(int)('93'.$suffix);
 $childId=(int)('94'.$suffix);
 $feeId=(int)('95'.$suffix);
@@ -28,6 +29,9 @@ try {
  TenantContext::set(1,1,'owner');
  TuitionService::save('teachers',['name'=>'CI Teacher','subject'=>'Maths','phone'=>'9999999999'],$teacherId);
  TuitionService::save('batches',['name'=>'CI Batch','subject'=>'Maths','schedule'=>'Mon-Fri','teacher_id'=>$teacherId],$batchId);
+ TuitionService::save('batches',['name'=>'CI Unassigned Batch','subject'=>'General','schedule'=>'Flexible','teacher_id'=>0],$unassignedBatchId);
+ $unassignedBatch=TuitionService::find('batches',$unassignedBatchId);
+ if(!$unassignedBatch||$unassignedBatch['teacher_id']!==null)throw new RuntimeException('Optional zero teacher ID normalization failed');
  TuitionService::save('students',[
   'name'=>'CI Student','class_name'=>'Class 8','guardian_phone'=>'9999999999',
   'batch_id'=>$batchId,'teacher_id'=>$teacherId,'monthly_fee'=>1250,'due_day'=>1,
@@ -90,6 +94,7 @@ try {
  $db->prepare('DELETE FROM expenses WHERE id=?')->execute([$expenseId]);
  $db->prepare('DELETE FROM action_logs WHERE id=?')->execute([$logId]);
  $db->prepare('DELETE FROM students WHERE id=?')->execute([$studentId]);
+ $db->prepare('DELETE FROM batches WHERE id=?')->execute([$unassignedBatchId]);
  $db->prepare('DELETE FROM batches WHERE id=?')->execute([$batchId]);
  $db->prepare('DELETE FROM teachers WHERE id=?')->execute([$teacherId]);
  if(isset($tenantSlug))$db->prepare('DELETE FROM tenants WHERE slug=?')->execute([$tenantSlug]);
