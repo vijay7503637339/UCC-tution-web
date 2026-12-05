@@ -111,10 +111,8 @@ CREATE TABLE IF NOT EXISTS migration_runs (
 
 -- ============================================================================
 -- Commercial multi-tenant schema extension
--- Fresh-install path: included here so new databases receive Phase 1 + Phase 2.
--- Existing databases: run database/migrations/20261205_001_commercial_multitenancy.sql
--- separately through phpMyAdmin after taking a full backup.
--- ============================================================================
+-- Fresh install includes the same additive SQL used for existing installations.
+-- Existing databases should import database/migrations/20261205_001_commercial_multitenancy.sql.
 -- UCC Tuition Manager: commercial multi-tenant foundation
 -- Version: 20261205_001
 -- Target: MySQL 8.0+ / compatible MariaDB (InnoDB, JSON support)
