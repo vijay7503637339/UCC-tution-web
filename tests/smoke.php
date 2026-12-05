@@ -22,6 +22,9 @@ $adjustmentId=(int)('99'.$suffix);
 $tenantSlug='ci-'.$suffix;
 $email='ci-'.$suffix.'@example.test';
 try {
+ $migrationCheck=$db->prepare('SELECT COUNT(*) FROM schema_migrations WHERE version=?');
+ $migrationCheck->execute(['20261205_001_commercial_multitenancy']);
+ if((int)$migrationCheck->fetchColumn()!==1)throw new RuntimeException('Commercial migration completion marker missing');
  TenantContext::set(1,1,'owner');
  TuitionService::save('teachers',['name'=>'CI Teacher','subject'=>'Maths','phone'=>'9999999999'],$teacherId);
  TuitionService::save('batches',['name'=>'CI Batch','subject'=>'Maths','schedule'=>'Mon-Fri','teacher_id'=>$teacherId],$batchId);
