@@ -23,6 +23,10 @@ final class TuitionService {
  public static function nextId(string $table):int {
   return IdSequence::next($table);
  }
+ private static function assertReference(string $resource,mixed $id,string $label):void {
+  if($id===null||$id===''||(int)$id===0)return;
+  if(!self::find($resource,(int)$id))throw new RuntimeException('Selected '.$label.' does not belong to the current tuition centre');
+ }
  private static function assertRecordOwnership(string $table,int $id):void {
   $allowed=['students','batches','teachers','fee_payments','fee_adjustments','enquiries','expenses','action_logs'];
   if(!in_array($table,$allowed,true))throw new RuntimeException('Invalid resource table');
@@ -53,9 +57,9 @@ final class TuitionService {
   }
   if($key==='students'){
    if(in_array(($filters['status']??''),['active','inactive'],true)){$sql.=' AND status=?';$params[]=$filters['status'];}
-   if(!empty($filters['batch_id'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children c WHERE c.family_id=students.id AND COALESCE(c.batch_id,students.batch_id)=? AND c.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.family_id=students.id) AND students.batch_id=?))';$id=(int)$filters['batch_id'];array_push($params,$id,$id);}
+   if(!empty($filters['batch_id'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=students.tenant_id AND c.family_id=students.id AND COALESCE(c.batch_id,students.batch_id)=? AND c.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.tenant_id=students.tenant_id AND cx.family_id=students.id) AND students.batch_id=?))';$id=(int)$filters['batch_id'];array_push($params,$id,$id);}
    if(!empty($filters['teacher_id'])){$sql.=' AND teacher_id=?';$params[]=(int)$filters['teacher_id'];}
-   if(!empty($filters['class_name'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children c WHERE c.family_id=students.id AND c.is_active=1 AND COALESCE(NULLIF(c.class_name,\'\'),students.class_name)=?) OR (NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.family_id=students.id) AND students.class_name=?))';array_push($params,$filters['class_name'],$filters['class_name']);}
+   if(!empty($filters['class_name'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=students.tenant_id AND c.family_id=students.id AND c.is_active=1 AND COALESCE(NULLIF(c.class_name,\'\'),students.class_name)=?) OR (NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.tenant_id=students.tenant_id AND cx.family_id=students.id) AND students.class_name=?))';array_push($params,$filters['class_name'],$filters['class_name']);}
    if(!empty($filters['joined_from'])){$sql.=' AND joined_on>=?';$params[]=$filters['joined_from'];}
    if(!empty($filters['joined_to'])){$sql.=' AND joined_on<=?';$params[]=$filters['joined_to'];}
    if(isset($filters['min_fee'])&&$filters['min_fee']!==''){$sql.=' AND monthly_fee>=?';$params[]=(float)$filters['min_fee'];}
@@ -63,16 +67,19 @@ final class TuitionService {
   }elseif($key==='batches'){
    if(!empty($filters['teacher_id'])){$sql.=' AND teacher_id=?';$params[]=(int)$filters['teacher_id'];}
    if(!empty($filters['subject_filter'])){$sql.=' AND subject LIKE ?';$params[]='%'.trim((string)$filters['subject_filter']).'%';}
-   if(($filters['has_students']??'')==='yes')$sql.=' AND EXISTS(SELECT 1 FROM student_children c JOIN students s ON s.id=c.family_id WHERE COALESCE(c.batch_id,s.batch_id)=batches.id AND c.is_active=1 AND s.status="active")';
-   if(($filters['has_students']??'')==='no')$sql.=' AND NOT EXISTS(SELECT 1 FROM student_children c JOIN students s ON s.id=c.family_id WHERE COALESCE(c.batch_id,s.batch_id)=batches.id AND c.is_active=1 AND s.status="active")';
+   if(($filters['has_students']??'')==='yes')$sql.=' AND EXISTS(SELECT 1 FROM student_children c JOIN students s ON s.id=c.family_id AND s.tenant_id=c.tenant_id WHERE c.tenant_id=batches.tenant_id AND s.tenant_id=batches.tenant_id AND COALESCE(c.batch_id,s.batch_id)=batches.id AND c.is_active=1 AND s.status="active")';
+   if(($filters['has_students']??'')==='no')$sql.=' AND NOT EXISTS(SELECT 1 FROM student_children c JOIN students s ON s.id=c.family_id AND s.tenant_id=c.tenant_id WHERE c.tenant_id=batches.tenant_id AND s.tenant_id=batches.tenant_id AND COALESCE(c.batch_id,s.batch_id)=batches.id AND c.is_active=1 AND s.status="active")';
   }elseif($key==='teachers'){
    if(!empty($filters['subject_filter'])){$sql.=' AND subject LIKE ?';$params[]='%'.trim((string)$filters['subject_filter']).'%';}
-   if(!empty($filters['batch_id'])){$sql.=' AND EXISTS(SELECT 1 FROM batches b WHERE b.teacher_id=teachers.id AND b.id=?)';$params[]=(int)$filters['batch_id'];}
+   if(!empty($filters['batch_id'])){$sql.=' AND EXISTS(SELECT 1 FROM batches b WHERE b.tenant_id=teachers.tenant_id AND b.teacher_id=teachers.id AND b.id=?)';$params[]=(int)$filters['batch_id'];}
+  }elseif($key==='fee-adjustments'){
+   if(!empty($filters['month'])&&preg_match('/^\\d{4}-\\d{2}$/',(string)$filters['month'])){$sql.=' AND fee_month=?';$params[]=$filters['month'].'-01';}
+   if(!empty($filters['student_id'])){$sql.=' AND student_id=?';$params[]=(int)$filters['student_id'];}
   }elseif($key==='fees'){
    if(!empty($filters['month'])&&preg_match('/^\d{4}-\d{2}$/',(string)$filters['month'])){$sql.=' AND fee_month=?';$params[]=$filters['month'].'-01';}
    if(!empty($filters['student_id'])){$sql.=' AND student_id=?';$params[]=(int)$filters['student_id'];}
-   if(!empty($filters['batch_id'])){$sql.=' AND EXISTS(SELECT 1 FROM students s LEFT JOIN student_children c ON c.family_id=s.id AND c.is_active=1 WHERE s.id=fee_payments.student_id AND COALESCE(c.batch_id,s.batch_id)=?)';$params[]=(int)$filters['batch_id'];}
-   if(!empty($filters['class_name'])){$sql.=' AND EXISTS(SELECT 1 FROM students s LEFT JOIN student_children c ON c.family_id=s.id AND c.is_active=1 WHERE s.id=fee_payments.student_id AND (COALESCE(NULLIF(c.class_name,\'\'),s.class_name)=?))';$params[]=(string)$filters['class_name'];}
+   if(!empty($filters['batch_id'])){$sql.=' AND EXISTS(SELECT 1 FROM students s LEFT JOIN student_children c ON c.family_id=s.id AND c.tenant_id=s.tenant_id AND c.is_active=1 WHERE s.tenant_id=fee_payments.tenant_id AND s.id=fee_payments.student_id AND COALESCE(c.batch_id,s.batch_id)=?)';$params[]=(int)$filters['batch_id'];}
+   if(!empty($filters['class_name'])){$sql.=' AND EXISTS(SELECT 1 FROM students s LEFT JOIN student_children c ON c.family_id=s.id AND c.tenant_id=s.tenant_id AND c.is_active=1 WHERE s.tenant_id=fee_payments.tenant_id AND s.id=fee_payments.student_id AND (COALESCE(NULLIF(c.class_name,\'\'),s.class_name)=?))';$params[]=(string)$filters['class_name'];}
    if(!empty($filters['method'])){$sql.=' AND method=?';$params[]=$filters['method'];}
    if(isset($filters['min_amount'])&&$filters['min_amount']!==''){$sql.=' AND amount>=?';$params[]=(float)$filters['min_amount'];}
    if(isset($filters['max_amount'])&&$filters['max_amount']!==''){$sql.=' AND amount<=?';$params[]=(float)$filters['max_amount'];}
@@ -182,8 +189,8 @@ final class TuitionService {
   $sql='SELECT p.*,s.name AS student_name,s.class_name AS student_class
    FROM fee_payments p LEFT JOIN students s ON s.id=p.student_id AND s.tenant_id=p.tenant_id
    WHERE p.tenant_id=? AND p.paid_on>=? AND p.paid_on<?';$params=[TenantContext::id(),$from,$until];
-  if(!empty($filters['batch_id'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children c WHERE c.family_id=s.id AND COALESCE(c.batch_id,s.batch_id)=? AND c.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.family_id=s.id) AND s.batch_id=?))';$id=(int)$filters['batch_id'];array_push($params,$id,$id);}
-  if(!empty($filters['class_name'])){$sql.=' AND EXISTS(SELECT 1 FROM student_children c WHERE c.family_id=s.id AND c.is_active=1 AND COALESCE(NULLIF(c.class_name,\'\'),s.class_name)=?)';$params[]=(string)$filters['class_name'];}
+  if(!empty($filters['batch_id'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=s.tenant_id AND c.family_id=s.id AND COALESCE(c.batch_id,s.batch_id)=? AND c.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.tenant_id=s.tenant_id AND cx.family_id=s.id) AND s.batch_id=?))';$id=(int)$filters['batch_id'];array_push($params,$id,$id);}
+  if(!empty($filters['class_name'])){$sql.=' AND EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=s.tenant_id AND c.family_id=s.id AND c.is_active=1 AND COALESCE(NULLIF(c.class_name,\'\'),s.class_name)=?)';$params[]=(string)$filters['class_name'];}
   $sql.=' ORDER BY p.paid_on DESC,p.id DESC';
   $q=Database::connection()->prepare($sql);$q->execute($params);$out=[];
   foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
@@ -210,32 +217,53 @@ final class TuitionService {
  }
  public static function save(string $key,array $data,string|int|null $requestedId=null):int|string {
   if($key==='attendance')return self::saveAttendance($data,$requestedId);
-  $m=self::meta($key);$table=$m['table'];$id=$requestedId!==null?(int)$requestedId:(int)($data['id']??self::nextId($table));
+  $meta=self::meta($key);$table=$meta['table'];$tenantId=TenantContext::id();
+  $id=$requestedId!==null?(int)$requestedId:(int)($data['id']??self::nextId($table));
   if($id<=0)throw new RuntimeException('Invalid record ID');
   self::assertRecordOwnership($table,$id);
+  $values=['id'=>$id,'tenant_id'=>$tenantId];
+  foreach($meta['fields'] as $field)if(array_key_exists($field,$data))$values[$field]=self::normalize($field,$data[$field]);
+
   if($key==='students'){
+   if(empty($values['name']))throw new RuntimeException('Student name is required');
+   self::assertReference('batches',$values['batch_id']??null,'batch');
+   self::assertReference('teachers',$values['teacher_id']??null,'teacher');
+   $values['joined_on']=$values['joined_on']??date('Y-m-d');
+   $values['status']=$values['status']??'active';
    $db=Database::connection();$db->beginTransaction();
    try{
-    $values=['id'=>$id,'tenant_id'=>TenantContext::id()];foreach($m['fields'] as $f)if(array_key_exists($f,$data))$values[$f]=self::normalize($f,$data[$f]);
-    if(empty($values['name']))throw new RuntimeException('Student name is required');
-    if(!isset($values['joined_on']))$values['joined_on']=date('Y-m-d');if(!isset($values['status']))$values['status']='active';
     self::upsert($table,$values);
     if(array_key_exists('children',$data))self::replaceChildren($id,is_array($data['children'])?$data['children']:[]);
     elseif(!self::children($id))self::replaceChildren($id,[]);
     $db->commit();return $id;
    }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
   }
-  $values=['id'=>$id];foreach($m['fields'] as $f)if(array_key_exists($f,$data))$values[$f]=self::normalize($f,$data[$f]);
-  if(in_array($key,['fees','fee-adjustments'],true)){
+
+  if($key==='batches')self::assertReference('teachers',$values['teacher_id']??null,'teacher');
+  if($key==='enquiries')self::assertReference('students',$values['converted_to_student_id']??null,'converted student');
+
+  if($key==='fees'){
    if(empty($values['student_id'])||!self::find('students',(int)$values['student_id']))throw new RuntimeException('Choose a valid student');
-   if($key==='fee-adjustments'){$values['fee_month']=$values['fee_month']??date('Y-m-01');$values['adjusted_fee']=$values['adjusted_fee']??0;}
-   $values['fee_month']=$values['fee_month']??date('Y-m-01');$values['paid_on']=$values['paid_on']??date('Y-m-d H:i:s');
-   // If an imported receipt is edited, stop using its old Firestore timestamp.
+   $values['fee_month']=$values['fee_month']??date('Y-m-01');
+   $values['paid_on']=$values['paid_on']??date('Y-m-d H:i:s');
    if(array_key_exists('paid_on',$data))$values['raw_data']=null;
+  }elseif($key==='fee-adjustments'){
+   if(empty($values['student_id'])||!self::find('students',(int)$values['student_id']))throw new RuntimeException('Choose a valid student');
+   $values['fee_month']=$values['fee_month']??date('Y-m-01');
+   $values['adjusted_fee']=$values['adjusted_fee']??0;
+   $existing=Database::connection()->prepare('SELECT id FROM fee_adjustments WHERE tenant_id=? AND student_id=? AND fee_month=? LIMIT 1');
+   $existing->execute([$tenantId,$values['student_id'],$values['fee_month']]);
+   $existingId=$existing->fetchColumn();
+   if($existingId!==false&&$requestedId===null&&!isset($data['id']))$id=(int)$existingId;
+   $values['id']=$id;
+  }elseif($key==='expenses'){
+   $values['expense_date']=$values['expense_date']??date('Y-m-d');
+  }elseif($key==='enquiries'){
+   $values['status']=$values['status']??'New';
+  }elseif($key==='action-logs'){
+   $values['log_date']=$values['log_date']??date('Y-m-d H:i:s');
   }
-  if($key==='expenses')$values['expense_date']=$values['expense_date']??date('Y-m-d');
-  if($key==='enquiries')$values['status']=$values['status']??'New';
-  if($key==='action-logs')$values['log_date']=$values['log_date']??date('Y-m-d H:i:s');
+
   self::upsert($table,$values);return $id;
  }
  private static function replaceChildren(int $familyId,array $children):void {
@@ -257,7 +285,12 @@ final class TuitionService {
  private static function saveAttendance(array $data,string|int|null $id):string {
   $db=Database::connection();$batch=(int)($data['batch_id']??0);$date=self::normalize('expense_date',$data['session_date']??date('Y-m-d'));
   $b=$db->prepare('SELECT name FROM batches WHERE tenant_id=? AND id=?');$b->execute([TenantContext::id(),$batch]);$batchName=(string)$b->fetchColumn();if(!$batchName)throw new RuntimeException('Select a batch');
-  $session=(string)($id??($data['id']??($date.'_'.$batch)));$records=is_array($data['records']??null)?$data['records']:[];
+  $session=(string)($id??($data['id']??($date.'_'.$batch)));
+  $existing=$db->prepare('SELECT tenant_id FROM attendance_sessions WHERE id=? LIMIT 1');$existing->execute([$session]);$owner=$existing->fetchColumn();
+  if($owner!==false&&(int)$owner!==TenantContext::id())throw new RuntimeException('Attendance session belongs to another tuition centre');
+  $records=is_array($data['records']??null)?$data['records']:[];
+  $allowedStudents=array_map('intval',array_column(self::attendanceStudents($batch),'id'));
+  foreach(array_keys($records) as $studentId)if(!in_array((int)$studentId,$allowedStudents,true))throw new RuntimeException('Attendance contains a student outside the selected batch or tuition centre');
   $db->beginTransaction();try{
    $statuses=array_values($records);$present=count(array_filter($statuses,static fn($s)=>$s==='present'));$absent=count(array_filter($statuses,static fn($s)=>$s==='absent'));
    $q=$db->prepare('INSERT INTO attendance_sessions(tenant_id,id,batch_id,batch_name,session_date,present_count,absent_count,total_students,raw_data) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE batch_id=VALUES(batch_id),batch_name=VALUES(batch_name),session_date=VALUES(session_date),present_count=VALUES(present_count),absent_count=VALUES(absent_count),total_students=VALUES(total_students),raw_data=VALUES(raw_data)');
@@ -299,8 +332,8 @@ final class TuitionService {
     FROM fee_payments WHERE tenant_id=? AND fee_month=? GROUP BY student_id
    ) p ON p.student_id=s.id
    WHERE s.tenant_id=? AND s.status='active' AND s.joined_on<?";$queryParams=[TenantContext::id(),$start,TenantContext::id(),$end];
-  if(!empty($filters['batch_id'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children fc WHERE fc.family_id=s.id AND COALESCE(fc.batch_id,s.batch_id)=? AND fc.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children fcx WHERE fcx.family_id=s.id) AND s.batch_id=?))';$batch=(int)$filters['batch_id'];array_push($queryParams,$batch,$batch);}
-  if(!empty($filters['class_name'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children fc WHERE fc.family_id=s.id AND fc.is_active=1 AND COALESCE(NULLIF(fc.class_name,\'\'),s.class_name)=?) OR (NOT EXISTS(SELECT 1 FROM student_children fcx WHERE fcx.family_id=s.id) AND s.class_name=?))';$class=(string)$filters['class_name'];array_push($queryParams,$class,$class);}
+  if(!empty($filters['batch_id'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children fc WHERE fc.tenant_id=s.tenant_id AND fc.family_id=s.id AND COALESCE(fc.batch_id,s.batch_id)=? AND fc.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children fcx WHERE fcx.tenant_id=s.tenant_id AND fcx.family_id=s.id) AND s.batch_id=?))';$batch=(int)$filters['batch_id'];array_push($queryParams,$batch,$batch);}
+  if(!empty($filters['class_name'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children fc WHERE fc.tenant_id=s.tenant_id AND fc.family_id=s.id AND fc.is_active=1 AND COALESCE(NULLIF(fc.class_name,\'\'),s.class_name)=?) OR (NOT EXISTS(SELECT 1 FROM student_children fcx WHERE fcx.tenant_id=s.tenant_id AND fcx.family_id=s.id) AND s.class_name=?))';$class=(string)$filters['class_name'];array_push($queryParams,$class,$class);}
   $q=$db->prepare($sql);$q->execute($queryParams);
   $rows=$q->fetchAll(PDO::FETCH_ASSOC);
 
