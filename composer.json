@@ -6,7 +6,8 @@
     "php": "^8.2",
     "ext-json": "*",
     "ext-pdo": "*",
-    "ext-pdo_mysql": "*"
+    "ext-pdo_mysql": "*",
+    "ext-curl": "*"
   },
   "autoload": {
     "psr-4": {
