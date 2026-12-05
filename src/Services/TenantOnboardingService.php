@@ -58,7 +58,7 @@ final class TenantOnboardingService {
   $db=Database::connection();$db->beginTransaction();
   try{
    $q=$db->prepare("SELECT * FROM tenant_invitations WHERE token_hash=? AND status='pending' AND expires_at>UTC_TIMESTAMP() FOR UPDATE");
-   $q->execute([hash('sha256',$token)]);$invite=$q->fetch(\\PDO::FETCH_ASSOC);
+   $q->execute([hash('sha256',$token)]);$invite=$q->fetch(\PDO::FETCH_ASSOC);
    if(!$invite)throw new RuntimeException('Invitation is invalid, expired or already used');
    $q=$db->prepare('SELECT id FROM users WHERE email=? LIMIT 1');$q->execute([strtolower((string)$invite['email'])]);
    if($q->fetchColumn()!==false)throw new RuntimeException('An account already exists for this email. Sign in and accept the invitation instead.');
@@ -71,7 +71,7 @@ final class TenantOnboardingService {
    $db->prepare("UPDATE tenant_invitations SET status='accepted',accepted_at=UTC_TIMESTAMP() WHERE id=?")->execute([(int)$invite['id']]);
    $db->commit();
    return ['user_id'=>$userId,'tenant_id'=>(int)$invite['tenant_id'],'role'=>$invite['role'],'joined'=>true];
-  }catch(\\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+  }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
  }
 
  public static function invitations():array {
