@@ -15,7 +15,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: pdo_mysql, mbstring
+          extensions: pdo_mysql, mbstring, curl
           coverage: none
       - name: Lint PHP files
         run: find src public bin tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
@@ -43,7 +43,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: pdo_mysql, mbstring
+          extensions: pdo_mysql, mbstring, curl
           coverage: none
       - name: Configure CI database
         run: |
