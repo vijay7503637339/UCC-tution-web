@@ -234,6 +234,47 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 INSERT IGNORE INTO schema_migrations(version) VALUES('20261205_001_commercial_multitenancy');
 
+-- Referential integrity: every tenant-owned row must point to a valid tuition centre.
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='teachers' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE teachers ADD CONSTRAINT fk_teachers_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='batches' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE batches ADD CONSTRAINT fk_batches_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='students' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE students ADD CONSTRAINT fk_students_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='student_children' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE student_children ADD CONSTRAINT fk_student_children_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fee_payments' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE fee_payments ADD CONSTRAINT fk_fee_payments_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='enquiries' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE enquiries ADD CONSTRAINT fk_enquiries_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='attendance_sessions' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE attendance_sessions ADD CONSTRAINT fk_attendance_sessions_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='attendance_records' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE attendance_records ADD CONSTRAINT fk_attendance_records_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='expenses' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE expenses ADD CONSTRAINT fk_expenses_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='action_logs' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE action_logs ADD CONSTRAINT fk_action_logs_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='firestore_document_archive' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE firestore_document_archive ADD CONSTRAINT fk_firestore_document_archive_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='migration_runs' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE migration_runs ADD CONSTRAINT fk_migration_runs_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fee_adjustments' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE fee_adjustments ADD CONSTRAINT fk_fee_adjustments_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='api_tokens' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE api_tokens ADD CONSTRAINT fk_api_tokens_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+
+-- Token membership must belong to the same tenant. Null memberships are retained
+-- only for unusual historic rows that could not be mapped; auth rejects those tokens.
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='api_tokens' AND COLUMN_NAME='membership_id' AND REFERENCED_TABLE_NAME='tenant_memberships')=0,'ALTER TABLE api_tokens ADD CONSTRAINT fk_api_tokens_membership FOREIGN KEY(membership_id) REFERENCES tenant_memberships(id) ON DELETE CASCADE','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+
+-- Indexes for the long-tail tenant-owned migration/archive tables.
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='firestore_document_archive' AND INDEX_NAME='idx_firestore_archive_tenant')=0,'ALTER TABLE firestore_document_archive ADD KEY idx_firestore_archive_tenant(tenant_id,collection_path(100))','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='migration_runs' AND INDEX_NAME='idx_migration_runs_tenant')=0,'ALTER TABLE migration_runs ADD KEY idx_migration_runs_tenant(tenant_id,started_at)','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+
 -- Verification queries (run separately after the script if desired):
 -- SELECT id,name,slug,status FROM tenants;
 -- SELECT tenant_id,COUNT(*) AS student_families FROM students GROUP BY tenant_id;
