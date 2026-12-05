@@ -22,7 +22,9 @@ Independent PHP + MySQL web administration panel and REST API for Unique Coachin
 - Fee reminders with pre-filled WhatsApp drafts (manual review and Send required).
 - Fee analysis assistant with deterministic MySQL calculations (not an external LLM integration).
 - CSV fee transaction export.
-- Versioned REST API (/api/v1) with token authentication.
+- Versioned REST API (/api/v1) with tenant-aware token authentication and role permissions.
+- Multi-tenant foundation: tuition centres, memberships, roles, subscription/plan metadata, tenant settings and tenant-scoped data isolation.
+- Monthly fee adjustments stored in MySQL and included in dashboard, analytics and reminder calculations.
 - Firestore recursive JSONL snapshot export, MySQL import and count verification utilities.
 
 ## Requirements
@@ -125,13 +127,14 @@ Base path: /api/v1
 
 - GET /health – service and DB status.
 - POST /auth/login – email/password; returns a bearer token.
-- GET /auth/me and POST /auth/logout.
+- GET /auth/me, GET /auth/tenants, POST /auth/switch-tenant and POST /auth/logout.
+- GET /tenant, PUT /tenant, GET /tenant/subscription and GET /tenant/members.
 - GET /dashboard?month=YYYY-MM.
 - GET /analytics?month=YYYY-MM.
 - GET /reminders?month=YYYY-MM.
 - GET /reports/fees?month=YYYY-MM.
-- CRUD endpoints for students, batches, teachers, fees, enquiries, attendance, expenses, and action-logs.
-- Attendance support: GET /attendance/students?batch_id=ID, POST /attendance, GET /attendance/{session_id}.
+- CRUD endpoints for students, batches, teachers, fees, fee-adjustments, enquiries, expenses and action-logs.
+- Attendance: GET /attendance, GET /attendance/students?batch_id=ID, POST /attendance, GET/PUT/DELETE /attendance/{session_id}.
 
 Protected routes require Authorization: Bearer <token>. JSON keys use snake_case. Example:
 
@@ -146,6 +149,24 @@ Then pass the returned token in the Authorization header. Never store an API tok
 ## Validation
 
 GitHub Actions runs PHP syntax checks, Composer metadata validation and Python bytecode compilation on pushes to main.
+
+## Commercialization rollout — Phase 1 & Phase 2
+
+The PHP backend on main now includes the Phase 1 API foundation and Phase 2 tenant-isolation foundation. Full implementation notes and the phpMyAdmin checklist are in [docs/COMMERCIAL_PHASE_1_2.md](docs/COMMERCIAL_PHASE_1_2.md).
+
+**Existing UCC database (phpMyAdmin):**
+
+1. Export a full database backup first.
+2. Select the existing UCC database in phpMyAdmin.
+3. Import this additive migration: [20261205_001_commercial_multitenancy.sql](database/migrations/20261205_001_commercial_multitenancy.sql).
+4. Verify the tenants row, tenant_id backfill and schema_migrations marker using the documentation.
+5. Deploy PHP code after the SQL migration completes.
+
+The migration preserves existing UCC rows under tenant ID 1 and adds the tenant/membership/subscription foundation. It does not drop existing tables or rows. It has not been executed against your hosting database as part of this GitHub change.
+
+**New empty database:** use database/schema.sql, which includes the base schema plus the commercial extension. Do not use the fresh-install schema as a replacement for the additive migration on a live database.
+
+**Create another tuition centre:** use bin/create-tenant.php through a trusted CLI only. Do not expose the bin directory through the web root.
 
 ## Security checklist
 
