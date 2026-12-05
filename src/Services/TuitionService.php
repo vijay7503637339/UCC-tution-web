@@ -47,7 +47,7 @@ final class TuitionService {
     'students'=>'(name LIKE ? OR guardian_phone LIKE ? OR class_name LIKE ?)',
     'batches'=>'(name LIKE ? OR subject LIKE ? OR schedule LIKE ?)',
     'teachers'=>'(name LIKE ? OR subject LIKE ? OR phone LIKE ?)',
-    'fees'=>"(CAST(id AS CHAR) LIKE ? OR method LIKE ? OR note LIKE ? OR EXISTS(SELECT 1 FROM students sx WHERE sx.id=fee_payments.student_id AND sx.name LIKE ?))",
+    'fees'=>"(CAST(id AS CHAR) LIKE ? OR method LIKE ? OR note LIKE ? OR EXISTS(SELECT 1 FROM students sx WHERE sx.tenant_id=fee_payments.tenant_id AND sx.id=fee_payments.student_id AND sx.name LIKE ?))",
     'enquiries'=>'(student_name LIKE ? OR parent_name LIKE ? OR phone LIKE ? OR class_name LIKE ?)',
     'expenses'=>'(description LIKE ? OR category LIKE ?)',
     'action-logs'=>'(message LIKE ? OR type LIKE ?)',
@@ -325,13 +325,14 @@ final class TuitionService {
 
   // A billable family must be active and must contain at least one active child profile.
   // This prevents inactive/empty families from inflating the selected month's overdue balance.
-  $sql="SELECT s.*,COALESCE(p.paid,0) paid
+  $sql="SELECT s.*,COALESCE(p.paid,0) paid,fa.adjusted_fee AS month_adjusted_fee
    FROM students s
    LEFT JOIN (
     SELECT student_id,SUM(amount) paid
     FROM fee_payments WHERE tenant_id=? AND fee_month=? GROUP BY student_id
    ) p ON p.student_id=s.id
-   WHERE s.tenant_id=? AND s.status='active' AND s.joined_on<?";$queryParams=[TenantContext::id(),$start,TenantContext::id(),$end];
+   LEFT JOIN fee_adjustments fa ON fa.tenant_id=s.tenant_id AND fa.student_id=s.id AND fa.fee_month=?
+   WHERE s.tenant_id=? AND s.status='active' AND s.joined_on<?";$queryParams=[TenantContext::id(),$start,$start,TenantContext::id(),$end];
   if(!empty($filters['batch_id'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children fc WHERE fc.tenant_id=s.tenant_id AND fc.family_id=s.id AND COALESCE(fc.batch_id,s.batch_id)=? AND fc.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children fcx WHERE fcx.tenant_id=s.tenant_id AND fcx.family_id=s.id) AND s.batch_id=?))';$batch=(int)$filters['batch_id'];array_push($queryParams,$batch,$batch);}
   if(!empty($filters['class_name'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children fc WHERE fc.tenant_id=s.tenant_id AND fc.family_id=s.id AND fc.is_active=1 AND COALESCE(NULLIF(fc.class_name,\'\'),s.class_name)=?) OR (NOT EXISTS(SELECT 1 FROM student_children fcx WHERE fcx.tenant_id=s.tenant_id AND fcx.family_id=s.id) AND s.class_name=?))';$class=(string)$filters['class_name'];array_push($queryParams,$class,$class);}
   $q=$db->prepare($sql);$q->execute($queryParams);
@@ -342,7 +343,7 @@ final class TuitionService {
   $new=0;$activeChildren=0;$today=new DateTimeImmutable('today');
 
   foreach($rows as $s){
-   $fee=max(0,(float)$s['monthly_fee']);
+   $fee=max(0,$s['month_adjusted_fee']!==null?(float)$s['month_adjusted_fee']:(float)$s['monthly_fee']);
    $got=max(0,(float)$s['paid']);
    $due=max(0,$fee-$got);
    $expected+=$fee;$collected+=$got;$pending+=$due;
@@ -427,12 +428,14 @@ final class TuitionService {
   $studentFilters=$filters;$studentFilters['status']='active';$students=self::all('students',$studentFilters);
   $payments=self::all('fees',['month'=>$month]);$paid=[];
   foreach($payments as $p)$paid[(int)$p['student_id']]=($paid[(int)$p['student_id']]??0)+(float)$p['amount'];
+  $adjustments=self::all('fee-adjustments',['month'=>$month]);$adjusted=[];
+  foreach($adjustments as $adjustment)$adjusted[(int)$adjustment['student_id']]=(float)$adjustment['adjusted_fee'];
   $today=new DateTimeImmutable('today',new \DateTimeZone('Asia/Kolkata'));$out=[];
   foreach($students as $s){
    $joinedMonth=substr((string)($s['joined_on']??''),0,7);if($joinedMonth!==''&&$joinedMonth>$month)continue;
-   $balance=max(0,(float)$s['monthly_fee']-($paid[(int)$s['id']]??0));if($balance<=0)continue;
+   $payable=$adjusted[(int)$s['id']]??(float)$s['monthly_fee'];$balance=max(0,$payable-($paid[(int)$s['id']]??0));if($balance<=0)continue;
    $dueMonth=(int)$s['is_fees_advance']?new DateTimeImmutable($month.'-01'):new DateTimeImmutable($month.'-01 +1 month');$day=min(max(1,(int)$s['due_day']),(int)$dueMonth->format('t'));$date=$dueMonth->setDate((int)$dueMonth->format('Y'),(int)$dueMonth->format('m'),$day);
-   $out[]=$s+['paid_for_month'=>$paid[(int)$s['id']]??0,'pending_amount'=>$balance,'due_date'=>$date->format('Y-m-d'),'days_overdue'=>$today>$date?(int)$date->diff($today)->format('%a'):0];
+   $out[]=$s+['payable_for_month'=>$payable,'paid_for_month'=>$paid[(int)$s['id']]??0,'pending_amount'=>$balance,'due_date'=>$date->format('Y-m-d'),'days_overdue'=>$today>$date?(int)$date->diff($today)->format('%a'):0];
   }
   usort($out,static fn($a,$b)=>$b['days_overdue']<=>$a['days_overdue']?:$b['pending_amount']<=>$a['pending_amount']);return $out;
  }
