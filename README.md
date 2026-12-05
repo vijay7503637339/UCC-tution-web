@@ -168,6 +168,22 @@ The migration preserves existing UCC rows under tenant ID 1 and adds the tenant/
 
 **Create another tuition centre:** use bin/create-tenant.php through a trusted CLI only. Do not expose the bin directory through the web root.
 
+
+## Commercial Phase 4 — staff onboarding and plan limits
+
+Phase 4 adds secure tenant invitations and quota checks. See [docs/COMMERCIAL_PHASE_3_4.md](docs/COMMERCIAL_PHASE_3_4.md) for exact rollout and API contracts.
+
+Existing database migration: [database/migrations/20261205_002_commercial_phase4.sql](database/migrations/20261205_002_commercial_phase4.sql). Run it in phpMyAdmin after taking a full backup and after Phase 1/2 migration is present. Fresh installs use database/schema.sql.
+
+Routes:
+- POST /api/v1/tenant/invitations — owner/admin invite
+- GET /api/v1/tenant/invitations — list invitations
+- POST /api/v1/tenant/invitations/{id}/revoke — revoke pending invitation
+- POST /api/v1/auth/invitations/accept — new invited staff registration
+- POST /api/v1/tenant/invitations/accept — existing signed-in user accepts invitation
+
+New admissions and staff invitations enforce configured plan status and max_students/max_staff limits. No plan pricing is assumed. Payment checkout/webhooks and outbound invitation email are not enabled until provider credentials and business policies are configured.
+
 ## Security checklist
 
 - Keep .env, Firebase service account keys, Firestore JSONL exports and SQL backups out of Git.
