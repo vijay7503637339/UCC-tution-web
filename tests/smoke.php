@@ -4,6 +4,7 @@ if(PHP_SAPI!=='cli'){http_response_code(404);exit("Not found\n");}
 require dirname(__DIR__).'/src/bootstrap.php';
 use Ucc\Core\Auth;
 use Ucc\Core\Database;
+use Ucc\Core\TenantContext;
 use Ucc\Services\AnalyticsService;
 use Ucc\Services\TuitionService;
 
@@ -17,8 +18,11 @@ $feeId=(int)('95'.$suffix);
 $enquiryId=(int)('96'.$suffix);
 $expenseId=(int)('97'.$suffix);
 $logId=(int)('98'.$suffix);
+$adjustmentId=(int)('99'.$suffix);
+$tenantSlug='ci-'.$suffix;
 $email='ci-'.$suffix.'@example.test';
 try {
+ TenantContext::set(1,1,'owner');
  TuitionService::save('teachers',['name'=>'CI Teacher','subject'=>'Maths','phone'=>'9999999999'],$teacherId);
  TuitionService::save('batches',['name'=>'CI Batch','subject'=>'Maths','schedule'=>'Mon-Fri','teacher_id'=>$teacherId],$batchId);
  TuitionService::save('students',[
@@ -28,6 +32,10 @@ try {
   'children'=>[['id'=>$childId,'name'=>'CI Child','class_name'=>'Class 8','batch_id'=>$batchId,'is_active'=>1]]
  ],$studentId);
  TuitionService::save('fees',['student_id'=>$studentId,'amount'=>500,'fee_month'=>date('Y-m-01'),'paid_on'=>date('Y-m-d H:i:s'),'method'=>'UPI','note'=>'CI payment'],$feeId);
+ TuitionService::save('fee-adjustments',[
+  'student_id'=>$studentId,'fee_month'=>date('Y-m-01'),'adjusted_fee'=>1000,'reason'=>'CI monthly adjustment'
+ ],$adjustmentId);
+
  TuitionService::save('attendance',['batch_id'=>$batchId,'session_date'=>date('Y-m-d'),'records'=>[$childId=>'present']]);
  TuitionService::save('enquiries',['student_name'=>'CI Enquiry','class_name'=>'Class 8','parent_name'=>'Guardian','phone'=>'9999999999','enquiry_date'=>date('Y-m-d'),'expected_join_date'=>date('Y-m-d'),'status'=>'New'],$enquiryId);
  TuitionService::save('expenses',['amount'=>100,'description'=>'CI expense','category'=>'Other','expense_date'=>date('Y-m-d')],$expenseId);
@@ -35,9 +43,9 @@ try {
 
  $month=date('Y-m');
  $dashboard=TuitionService::dashboard($month);
- if(abs((float)$dashboard['expected']-1250.0)>0.01)throw new RuntimeException('Dashboard expected-fee calculation failed');
+ if(abs((float)$dashboard['expected']-1000.0)>0.01)throw new RuntimeException('Dashboard month-specific fee adjustment failed');
  if(abs((float)$dashboard['collected_for_month']-500.0)>0.01)throw new RuntimeException('Dashboard collection calculation failed');
- if(abs((float)$dashboard['pending']-750.0)>0.01)throw new RuntimeException('Dashboard pending calculation failed');
+ if(abs((float)$dashboard['pending']-500.0)>0.01)throw new RuntimeException('Dashboard pending calculation failed');
  $profile=TuitionService::find('students',$studentId);
  if(!$profile||count($profile['children'])!==1)throw new RuntimeException('Student child-profile save/read failed');
  $attendance=TuitionService::find('attendance',date('Y-m-d').'_'.$batchId);
@@ -46,19 +54,34 @@ try {
  if((int)$analytics['totals']['students']<1)throw new RuntimeException('Student analytics failed');
  $reminders=TuitionService::reminders($month);
  if(!count($reminders))throw new RuntimeException('Fee reminder calculation failed');
+ if(abs((float)$reminders[0]['payable_for_month']-1000.0)>0.01||abs((float)$reminders[0]['pending_amount']-500.0)>0.01)throw new RuntimeException('Reminder fee-adjustment calculation failed');
 
  $password='CI-Passphrase-'.$suffix;
  $db->prepare('INSERT INTO users(name,email,password_hash,role,is_active) VALUES(?,?,?,"admin",1)')->execute(['CI Admin',$email,password_hash($password,PASSWORD_DEFAULT)]);
+ $testUserId=(int)$db->lastInsertId();
+ $db->prepare("INSERT INTO tenant_memberships(tenant_id,user_id,role,status,is_default,joined_at) VALUES(1,?,'owner','active',1,UTC_TIMESTAMP())")->execute([$testUserId]);
  if(!Auth::loginToken($email,$password))throw new RuntimeException('API token login failed');
  $token=Auth::lastIssuedToken()['token']??'';
  $_SERVER['HTTP_AUTHORIZATION']='Bearer '.$token;
  if(!Auth::apiUser())throw new RuntimeException('API bearer-token validation failed');
 
- echo "PASS: MySQL schema, CRUD, dashboard, child profiles, attendance, analytics, reminders and API auth.\n";
+ $db->prepare('INSERT INTO tenants(name,slug,timezone,currency,status) VALUES(?,?, "Asia/Kolkata","INR","active")')
+  ->execute(['CI Other Centre',$tenantSlug]);
+ $otherTenantId=(int)$db->lastInsertId();
+ TenantContext::set($otherTenantId,$testUserId,'owner');
+ if(TuitionService::find('students',$studentId)!==null)throw new RuntimeException('Cross-tenant student read was not blocked');
+ if(abs((float)AnalyticsService::overview($month)['totals']['expected'])>0.01)throw new RuntimeException('Cross-tenant analytics isolation failed');
+ $blocked=false;
+ try{TuitionService::save('students',['name'=>'Cross Tenant Write'], $studentId);}catch(RuntimeException){$blocked=true;}
+ if(!$blocked)throw new RuntimeException('Cross-tenant ID overwrite was not blocked');
+
+ echo "PASS: MySQL schema, tenant isolation, tenant auth, CRUD, fee adjustments, dashboard, child profiles, attendance, analytics and reminders.\n";
 } finally {
  $db->prepare('DELETE FROM api_tokens WHERE user_id IN (SELECT id FROM users WHERE email=?)')->execute([$email]);
+ $db->prepare('DELETE FROM tenant_memberships WHERE user_id IN (SELECT id FROM users WHERE email=?)')->execute([$email]);
  $db->prepare('DELETE FROM users WHERE email=?')->execute([$email]);
  $db->prepare('DELETE FROM attendance_sessions WHERE id=?')->execute([date('Y-m-d').'_'.$batchId]);
+ $db->prepare('DELETE FROM fee_adjustments WHERE id=?')->execute([$adjustmentId]);
  $db->prepare('DELETE FROM fee_payments WHERE id=?')->execute([$feeId]);
  $db->prepare('DELETE FROM enquiries WHERE id=?')->execute([$enquiryId]);
  $db->prepare('DELETE FROM expenses WHERE id=?')->execute([$expenseId]);
@@ -66,4 +89,6 @@ try {
  $db->prepare('DELETE FROM students WHERE id=?')->execute([$studentId]);
  $db->prepare('DELETE FROM batches WHERE id=?')->execute([$batchId]);
  $db->prepare('DELETE FROM teachers WHERE id=?')->execute([$teacherId]);
+ if(isset($tenantSlug))$db->prepare('DELETE FROM tenants WHERE slug=?')->execute([$tenantSlug]);
+ TenantContext::reset();
 }
