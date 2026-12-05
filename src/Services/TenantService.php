@@ -1,0 +1,47 @@
+<?php
+declare(strict_types=1);
+namespace Ucc\Services;
+
+use PDO;
+use RuntimeException;
+use Ucc\Core\Database;
+use Ucc\Core\TenantContext;
+
+final class TenantService {
+ public static function current():array {
+  $q=Database::connection()->prepare('SELECT id,name,slug,contact_name,contact_email,contact_phone,timezone,currency,status,created_at,updated_at FROM tenants WHERE id=? LIMIT 1');
+  $q->execute([TenantContext::id()]);$tenant=$q->fetch(PDO::FETCH_ASSOC);
+  if(!$tenant)throw new RuntimeException('Tuition centre not found');
+  return $tenant;
+ }
+ public static function membershipsForUser(int $userId):array {
+  $q=Database::connection()->prepare(
+   "SELECT t.id AS tenant_id,t.name AS tenant_name,t.slug,t.timezone,t.currency,t.status AS tenant_status,
+    m.id AS membership_id,m.role,m.is_default,m.permissions
+    FROM tenant_memberships m JOIN tenants t ON t.id=m.tenant_id
+    WHERE m.user_id=? AND m.status='active' AND t.status='active'
+    ORDER BY m.is_default DESC,t.name ASC"
+  );
+  $q->execute([$userId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+  foreach($rows as &$row){if(is_string($row['permissions']??null))$row['permissions']=json_decode($row['permissions'],true);}
+  unset($row);return $rows;
+ }
+ public static function updateCurrent(array $data):array {
+  $allowed=['name','contact_name','contact_email','contact_phone','timezone','currency'];
+  $values=[];
+  foreach($allowed as $field)if(array_key_exists($field,$data)){
+   $value=is_string($data[$field])?trim($data[$field]):$data[$field];
+   if($field==='name'&&$value==='')throw new RuntimeException('Tuition centre name is required');
+   if($field==='contact_email'&&$value!==''&&!filter_var($value,FILTER_VALIDATE_EMAIL))throw new RuntimeException('Invalid contact email');
+   if($field==='currency'&&(!is_string($value)||!preg_match('/^[A-Z]{3}$/',$value)))throw new RuntimeException('Currency must be a 3-letter ISO code');
+   if($field==='timezone'&&(!is_string($value)||!in_array($value,\DateTimeZone::listIdentifiers(),true)))throw new RuntimeException('Invalid timezone');
+   $values[$field]=$value;
+  }
+  if(!$values)throw new RuntimeException('No supported tuition-centre fields were provided');
+  $set=implode(',',array_map(static fn($f)=>$f.'=?',array_keys($values)));
+  $values['__tenant_id']=TenantContext::id();
+  $q=Database::connection()->prepare('UPDATE tenants SET '.$set.' WHERE id=?');
+  $params=array_values(array_filter($values,static fn($k)=>$k!=='__tenant_id',ARRAY_FILTER_USE_KEY));$params[]=TenantContext::id();
+  $q->execute($params);return self::current();
+ }
+}
