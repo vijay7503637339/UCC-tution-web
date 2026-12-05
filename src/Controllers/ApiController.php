@@ -19,6 +19,15 @@ final class ApiController {
     'service'=>'ucc-tuition-web','api_version'=>'1','database'=>$this->databaseStatus()
    ]]);
   }
+  if($method==='POST'&&$path==='/api/v1/auth/register'){
+   $body=Request::json();
+   $email=(string)($body['email']??'');$password=(string)($body['password']??'');
+   $created=TenantOnboardingService::registerOwner($email,$password);
+   if(!Auth::loginToken($email,$password,(int)$created['tenant_id'])){
+    Response::json(['ok'=>false,'error'=>['code'=>'REGISTRATION_FAILED','message'=>'Account was created but an API session could not be started']],500);
+   }
+   Response::json(['ok'=>true,'data'=>Auth::lastIssuedToken()],201);
+  }
   if($method==='POST'&&$path==='/api/v1/auth/invitations/accept'){
    $body=Request::json();
    Response::json(['ok'=>true,'data'=>TenantOnboardingService::acceptRegistration((string)($body['token']??''),(string)($body['name']??''),(string)($body['password']??''))],201);
@@ -98,6 +107,21 @@ final class ApiController {
   if($path==='/api/v1/tenant/members'&&$method==='GET'){
    Auth::requireApi();Auth::requirePermission('members.read');
    Response::json(['ok'=>true,'data'=>['items'=>TenantService::members()]]);
+  }
+
+  if(preg_match('#^/api/v1/tenant/app-settings/([a-zA-Z0-9_-]+)$#',$path,$settingsMatch)){
+   $user=Auth::requireApi();
+   $settingKey=$settingsMatch[1];
+   if($method==='GET'){
+    Auth::requirePermission('tenant.read');
+    Response::json(['ok'=>true,'data'=>TenantService::appSetting($settingKey)]);
+   }
+   if($method==='PUT'){
+    Auth::requirePermission('tenant.update');
+    $body=Request::json();$value=$body['value']??null;
+    if(!is_array($value))Response::json(['ok'=>false,'error'=>['code'=>'VALIDATION_ERROR','message'=>'value must be a JSON object or array']],422);
+    Response::json(['ok'=>true,'data'=>TenantService::saveAppSetting($settingKey,$value,(int)$user['id'])]);
+   }
   }
 
   if($method==='GET'&&$path==='/api/v1/dashboard'){

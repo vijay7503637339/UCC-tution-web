@@ -7,6 +7,38 @@ use Ucc\Core\Database;
 use Ucc\Core\TenantContext;
 
 final class TenantOnboardingService {
+ public static function registerOwner(string $email,string $password):array {
+  $email=strtolower(trim($email));
+  if(!filter_var($email,FILTER_VALIDATE_EMAIL))throw new RuntimeException('A valid email address is required');
+  if(strlen($password)<8)throw new RuntimeException('Password must contain at least 8 characters');
+  $db=Database::connection();
+  $exists=$db->prepare('SELECT id FROM users WHERE email=? LIMIT 1');$exists->execute([$email]);
+  if($exists->fetchColumn()!==false)throw new RuntimeException('An account already exists for this email. Sign in instead.');
+  $local=trim((string)(strstr($email,'@',true)?:'Tuition'));
+  $displayName=ucwords(str_replace(['.','_','-'],' ',$local));
+  $tenantName=$displayName.' Tuition Centre';
+  $slugBase=strtolower(trim(preg_replace('/[^a-z0-9]+/i','-',$tenantName)??'tuition-centre','-'));
+  $slug=substr($slugBase,0,78).'-'.bin2hex(random_bytes(3));
+  $db->beginTransaction();
+  try {
+   $db->prepare("INSERT INTO users(name,email,password_hash,role,is_active) VALUES(?,?,?,'admin',1)")
+      ->execute([$displayName,$email,password_hash($password,PASSWORD_DEFAULT)]);
+   $userId=(int)$db->lastInsertId();
+   $db->prepare("INSERT INTO tenants(name,slug,contact_name,contact_email,timezone,currency,status) VALUES(?,?,?,?, 'Asia/Kolkata','INR','active')")
+      ->execute([$tenantName,$slug,$displayName,$email]);
+   $tenantId=(int)$db->lastInsertId();
+   $db->prepare("INSERT INTO tenant_memberships(tenant_id,user_id,role,status,is_default,joined_at) VALUES(?,?,'owner','active',1,UTC_TIMESTAMP())")
+      ->execute([$tenantId,$userId]);
+   $db->prepare("INSERT INTO tenant_subscriptions(tenant_id,plan_code,status,billing_interval,starts_at,trial_ends_at) VALUES(?,'pilot','trial','custom',UTC_TIMESTAMP(),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 14 DAY))")
+      ->execute([$tenantId]);
+   $db->commit();
+   return ['user_id'=>$userId,'tenant_id'=>$tenantId,'tenant_name'=>$tenantName];
+  } catch(\\Throwable $e) {
+   if($db->inTransaction())$db->rollBack();
+   throw $e;
+  }
+ }
+
  public static function invite(string $email,string $role):array {
   $email=strtolower(trim($email));
   if(!filter_var($email,FILTER_VALIDATE_EMAIL))throw new RuntimeException('A valid staff email is required');

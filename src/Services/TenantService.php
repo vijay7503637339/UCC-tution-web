@@ -67,4 +67,22 @@ final class TenantService {
   $params=array_values($values);$params[]=TenantContext::id();
   $q->execute($params);return self::current();
  }
+
+ public static function appSetting(string $key):array {
+  if(!in_array($key,['reminders','expenseCategories'],true))throw new RuntimeException('Unsupported application setting');
+  $q=Database::connection()->prepare('SELECT setting_value FROM tenant_settings WHERE tenant_id=? AND setting_key=? LIMIT 1');
+  $q->execute([TenantContext::id(),$key]);$raw=$q->fetchColumn();
+  $value=$raw===false?null:json_decode((string)$raw,true);
+  return ['value'=>is_array($value)?$value:null];
+ }
+
+ public static function saveAppSetting(string $key,array $value,int $userId):array {
+  if(!in_array($key,['reminders','expenseCategories'],true))throw new RuntimeException('Unsupported application setting');
+  $json=json_encode($value,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+  if($json===false)throw new RuntimeException('Application setting could not be encoded');
+  Database::connection()->prepare(
+   'INSERT INTO tenant_settings(tenant_id,setting_key,setting_value,updated_by) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_by=VALUES(updated_by)'
+  )->execute([TenantContext::id(),$key,$json,$userId]);
+  return ['value'=>$value];
+ }
 }

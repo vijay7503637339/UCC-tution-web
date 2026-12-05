@@ -310,7 +310,9 @@ final class TuitionService {
   if(!empty($filters['date_from'])){$sql.=' AND session_date>=?';$p[]=$filters['date_from'];}
   if(!empty($filters['date_to'])){$sql.=' AND session_date<=?';$p[]=$filters['date_to'];}
   if(!empty($filters['q'])){$sql.=' AND batch_name LIKE ?';$p[]='%'.trim((string)$filters['q']).'%';}
-  $sql.=' ORDER BY session_date DESC LIMIT 1000';$q=Database::connection()->prepare($sql);$q->execute($p);return $q->fetchAll(PDO::FETCH_ASSOC);
+  $sql.=' ORDER BY session_date DESC LIMIT 1000';$q=Database::connection()->prepare($sql);$q->execute($p);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+  foreach($rows as &$row){$records=json_decode((string)($row['raw_data']??''),true);$row['records']=is_array($records)?$records:[];}
+  unset($row);return $rows;
  }
  private static function attendanceFind(string $id):?array {
   $q=Database::connection()->prepare('SELECT * FROM attendance_sessions WHERE tenant_id=? AND id=?');$q->execute([TenantContext::id(),$id]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row)return null;
