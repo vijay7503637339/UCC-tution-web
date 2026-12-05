@@ -45,6 +45,24 @@ final class ApiController {
    Auth::requireApi();Auth::requirePermission('tenant.read');
    Response::json(['ok'=>true,'data'=>TenantService::currentSubscription()]);
   }
+  if($path==='/api/v1/tenant/invitations'&&$method==='GET'){
+   Auth::requireApi();Auth::requirePermission('members.read');
+   Response::json(['ok'=>true,'data'=>['items'=>TenantOnboardingService::invitations()]]);
+  }
+  if($path==='/api/v1/tenant/invitations'&&$method==='POST'){
+   Auth::requireApi();Auth::requirePermission('members.invite');
+   $body=Request::json();
+   Response::json(['ok'=>true,'data'=>TenantOnboardingService::invite((string)($body['email']??''),(string)($body['role']??'staff'))],201);
+  }
+  if($path==='/api/v1/tenant/invitations/accept'&&$method==='POST'){
+   Auth::requireApi();$body=Request::json();
+   Response::json(['ok'=>true,'data'=>TenantOnboardingService::accept((string)($body['token']??''))]);
+  }
+  if(preg_match('#^/api/v1/tenant/invitations/([0-9]+)/revoke$#',$path,$m)&&$method==='POST'){
+   Auth::requireApi();Auth::requirePermission('members.invite');
+   TenantOnboardingService::revoke((int)$m[1]);
+   Response::json(['ok'=>true,'data'=>['revoked'=>true]]);
+  }
   if($path==='/api/v1/tenant/members'&&$method==='GET'){
    Auth::requireApi();Auth::requirePermission('members.read');
    Response::json(['ok'=>true,'data'=>['items'=>TenantService::members()]]);
