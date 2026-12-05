@@ -109,7 +109,8 @@ final class Auth {
   $user=self::apiUser();if(!$user)return null;
   $membership=self::membershipForUser((int)$user['id'],$tenantId);
   if(!$membership)return null;
-  self::issueToken($user,self::activateMembership($user,$membership),$membership);
+  $selectedUser=self::activateMembership($user,$membership);
+  self::issueToken($selectedUser,$membership);
   $old=Request::bearer();
   if($old)Database::connection()->prepare('DELETE FROM api_tokens WHERE token_hash=?')->execute([hash('sha256',$old)]);
   return self::$issuedToken;
