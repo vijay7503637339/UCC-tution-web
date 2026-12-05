@@ -192,3 +192,31 @@ New admissions and staff invitations enforce configured plan status and max_stud
 - Restrict MySQL remote access to a single trusted IP or use an SSH tunnel.
 - Keep APP_DEBUG=false in production.
 - Keep Firebase and the original Flutter application untouched until a later, separately tested cutover.
+
+
+## Commercial Phase 5 — Razorpay subscription billing
+
+The PHP API now includes the initial Razorpay Subscriptions backend. Apply the additive migration [20261205_003_razorpay_subscriptions.sql](database/migrations/20261205_003_razorpay_subscriptions.sql) **after Phase 1/2 and Phase 4 migrations**. For a new database, import `database/schema.sql` first, then apply this Phase 5 migration. Back up the database before migration.
+
+Initial monthly prices are Basic ₹299, Standard ₹599 and Premium ₹999. Annual prices and student/staff quotas remain unconfigured until approved; the API will reject an annual checkout until an annual price is set. Quotas remain nullable/configurable rather than being guessed.
+
+Add the following values to the server-side `.env` file (never commit real credentials):
+
+~~~dotenv
+RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxxx
+RAZORPAY_KEY_SECRET=your_server_side_key_secret
+RAZORPAY_WEBHOOK_SECRET=your_webhook_endpoint_secret
+~~~
+
+Enable PHP cURL and HTTPS. The backend creates Razorpay Plans on first use, caches their IDs, creates up to 10 years of recurring subscription cycles, and returns the Subscription Checkout configuration to the client. The client must pass the Checkout response to the server verification endpoint. Paid access is granted only after the server validates the subscription signature and fetches the subscription state from Razorpay.
+
+API routes (all tenant routes require a bearer token):
+- GET `/api/v1/tenant/plans` — active available tiers.
+- GET `/api/v1/tenant/billing/status` — current tenant subscription summary.
+- POST `/api/v1/tenant/billing/subscriptions` — body: `{"plan_code":"basic","interval":"monthly"}`; returns the `subscription_id` and Checkout options.
+- POST `/api/v1/tenant/billing/verify` — body: `{"razorpay_subscription_id":"sub_...","razorpay_payment_id":"pay_...","razorpay_signature":"..."}`.
+- POST `/api/v1/webhooks/razorpay` — public webhook receiver; validates `X-Razorpay-Signature` against the raw request body and deduplicates using `x-razorpay-event-id`.
+
+Configure the webhook URL in Razorpay Dashboard as `https://YOUR-DOMAIN/api/v1/webhooks/razorpay` and subscribe at least to `subscription.activated`, `subscription.charged`, `subscription.halted`, `subscription.cancelled`, `subscription.paused`, `subscription.resumed` and `payment.failed`. Test mode must be used first. The backend currently maps failed payments to a 3-day grace period and halted/paused subscriptions to suspended access.
+
+Important: the backend routes and verification/webhook handling are implemented, but a complete customer-facing plan selection/checkout screen in the PHP admin UI and Flutter UI is a separate frontend task. No live payment has been attempted and Razorpay credentials/webhook setup are not available in this repository change. Refunds, invoices/GST, automated plan changes and customer self-service cancellation are not included yet.
