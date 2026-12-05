@@ -33,8 +33,7 @@ final class TenantOnboardingService {
   if(strlen($token)!==64||!ctype_xdigit($token))throw new RuntimeException('Invalid invitation token');
   $user=\Ucc\Core\Auth::apiUser();
   if(!$user)throw new RuntimeException('Sign in before accepting an invitation');
-  $db=Database::connection();
-  $db->beginTransaction();
+  $db=Database::connection();$db->beginTransaction();
   try{
    $q=$db->prepare("SELECT * FROM tenant_invitations WHERE token_hash=? AND status='pending' AND expires_at>UTC_TIMESTAMP() FOR UPDATE");
    $q->execute([hash('sha256',$token)]);$invite=$q->fetch(\PDO::FETCH_ASSOC);
@@ -86,12 +85,10 @@ final class TenantOnboardingService {
 
  private static function assertStaffCapacity(?int $tenantId=null):void {
   $tenantId??=TenantContext::id();
-  $q=Database::connection()->prepare("SELECT p.max_staff,s.status,s.current_period_ends_at,s.trial_ends_at FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
+  $q=Database::connection()->prepare("SELECT p.max_staff,s.status,s.current_period_ends_at,s.trial_ends_at,s.grace_ends_at FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
   $q->execute([$tenantId]);$sub=$q->fetch(\PDO::FETCH_ASSOC);
   if(!$sub)return;
-  $now=time();$end=$sub['current_period_ends_at']?strtotime((string)$sub['current_period_ends_at']):null;
-  $trial=$sub['trial_ends_at']?strtotime((string)$sub['trial_ends_at']):null;
-  if(in_array($sub['status'],['expired','cancelled','suspended'],true)||($end!==null&&$end<$now&&$sub['status']!=='trial')||($trial!==null&&$trial<$now&&$sub['status']==='trial'))throw new RuntimeException('Subscription is not active. Renew the plan to add staff.');
+  PlanLimitService::assertSubscriptionCanProvision($sub);
   if($sub['max_staff']!==null){
    $c=Database::connection()->prepare("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id=? AND status='active' AND role<>'owner'");
    $c->execute([$tenantId]);
