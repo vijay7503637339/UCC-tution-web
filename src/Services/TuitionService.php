@@ -226,6 +226,7 @@ final class TuitionService {
   foreach($meta['fields'] as $field)if(array_key_exists($field,$data))$values[$field]=self::normalize($field,$data[$field]);
 
   if($key==='students'){
+   if(!self::find('students',$id))PlanLimitService::assertCanCreateStudent($tenantId);
    if(empty($values['name']))throw new RuntimeException('Student name is required');
    self::assertReference('batches',$values['batch_id']??null,'batch');
    self::assertReference('teachers',$values['teacher_id']??null,'teacher');
