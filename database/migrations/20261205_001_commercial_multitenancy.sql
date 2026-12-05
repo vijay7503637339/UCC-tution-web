@@ -232,7 +232,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
  version VARCHAR(80) NOT NULL PRIMARY KEY,
  applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-INSERT IGNORE INTO schema_migrations(version) VALUES('20261205_001_commercial_multitenancy');
+-- Migration version is recorded only after all tables, data updates, indexes and constraints finish.
 
 -- Referential integrity: every tenant-owned row must point to a valid tuition centre.
 SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='teachers' AND COLUMN_NAME='tenant_id' AND REFERENCED_TABLE_NAME='tenants')=0,'ALTER TABLE teachers ADD CONSTRAINT fk_teachers_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE','SELECT 1');
@@ -294,3 +294,6 @@ PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
 -- SELECT tenant_id,COUNT(*) AS student_families FROM students GROUP BY tenant_id;
 -- SELECT t.name,COUNT(m.id) AS users FROM tenants t LEFT JOIN tenant_memberships m ON m.tenant_id=t.id GROUP BY t.id;
 -- SELECT * FROM tenant_id_sequences ORDER BY resource_name;
+
+-- Record completion last; a visible marker means the full migration reached its end.
+INSERT IGNORE INTO schema_migrations(version) VALUES('20261205_001_commercial_multitenancy');
