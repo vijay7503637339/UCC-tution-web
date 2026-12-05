@@ -50,6 +50,30 @@ final class TenantOnboardingService {
   }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
  }
 
+ public static function acceptRegistration(string $token,string $name,string $password):array {
+  if(strlen($token)!==64||!ctype_xdigit($token))throw new RuntimeException('Invalid invitation token');
+  $name=trim($name);
+  if($name==='')throw new RuntimeException('Your name is required');
+  if(strlen($password)<12)throw new RuntimeException('Password must contain at least 12 characters');
+  $db=Database::connection();$db->beginTransaction();
+  try{
+   $q=$db->prepare("SELECT * FROM tenant_invitations WHERE token_hash=? AND status='pending' AND expires_at>UTC_TIMESTAMP() FOR UPDATE");
+   $q->execute([hash('sha256',$token)]);$invite=$q->fetch(\\PDO::FETCH_ASSOC);
+   if(!$invite)throw new RuntimeException('Invitation is invalid, expired or already used');
+   $q=$db->prepare('SELECT id FROM users WHERE email=? LIMIT 1');$q->execute([strtolower((string)$invite['email'])]);
+   if($q->fetchColumn()!==false)throw new RuntimeException('An account already exists for this email. Sign in and accept the invitation instead.');
+   self::assertStaffCapacity((int)$invite['tenant_id']);
+   $db->prepare('INSERT INTO users(name,email,password_hash,role,is_active) VALUES(?,?,?,\'admin\',1)')
+      ->execute([$name,strtolower((string)$invite['email']),password_hash($password,PASSWORD_DEFAULT)]);
+   $userId=(int)$db->lastInsertId();
+   $db->prepare("INSERT INTO tenant_memberships(tenant_id,user_id,role,status,is_default,invited_by,joined_at) VALUES(?,?,?,'active',1,?,UTC_TIMESTAMP())")
+      ->execute([(int)$invite['tenant_id'],$userId,$invite['role'],(int)$invite['invited_by']]);
+   $db->prepare("UPDATE tenant_invitations SET status='accepted',accepted_at=UTC_TIMESTAMP() WHERE id=?")->execute([(int)$invite['id']]);
+   $db->commit();
+   return ['user_id'=>$userId,'tenant_id'=>(int)$invite['tenant_id'],'role'=>$invite['role'],'joined'=>true];
+  }catch(\\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+ }
+
  public static function invitations():array {
   $q=Database::connection()->prepare("SELECT id,email,role,status,expires_at,accepted_at,created_at FROM tenant_invitations WHERE tenant_id=? ORDER BY id DESC LIMIT 200");
   $q->execute([TenantContext::id()]);return $q->fetchAll(\PDO::FETCH_ASSOC);
