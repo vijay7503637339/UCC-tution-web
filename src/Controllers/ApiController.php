@@ -9,6 +9,7 @@ use Ucc\Core\Response;
 use Ucc\Services\TuitionService;
 use Ucc\Services\AnalyticsService;
 use Ucc\Services\TenantService;
+use Ucc\Services\TenantOnboardingService;
 
 final class ApiController {
  public function handle(string $method,string $path):never {
