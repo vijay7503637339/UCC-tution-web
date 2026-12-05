@@ -383,7 +383,7 @@ SET @ucc_sql = IF(
  (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='firestore_document_archive' AND INDEX_NAME='uq_archive_tenant_doc')=0
  AND
  (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='firestore_document_archive' AND INDEX_NAME='uq_archive_doc')>0,
- 'ALTER TABLE firestore_document_archive DROP INDEX uq_archive_doc, ADD UNIQUE KEY uq_archive_tenant_doc(tenant_id,collection_path(180),document_id,parent_document_path(80))',
+ 'ALTER TABLE firestore_document_archive DROP INDEX uq_archive_doc, ADD UNIQUE KEY uq_archive_tenant_doc(tenant_id,collection_path(220),document_id,parent_document_path(100))',
  IF(
   (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='firestore_document_archive' AND INDEX_NAME='uq_archive_tenant_doc')=0,
   'ALTER TABLE firestore_document_archive ADD UNIQUE KEY uq_archive_tenant_doc(tenant_id,collection_path(180),document_id,parent_document_path(80))',
