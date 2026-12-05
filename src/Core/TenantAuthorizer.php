@@ -10,7 +10,7 @@ final class TenantAuthorizer {
   'manager'=>[
    'dashboard.read','analytics.read','reports.read','students.*','batches.*','teachers.*',
    'fees.*','fee-adjustments.*','attendance.*','enquiries.*','expenses.*','reminders.read',
-   'action-logs.read','tenant.read','tenant.update','members.read'
+   'action-logs.read','action-logs.create','tenant.read','tenant.update','members.read'
   ],
   'accountant'=>[
    'dashboard.read','analytics.read','reports.read','students.read','batches.read','teachers.read',
@@ -24,7 +24,7 @@ final class TenantAuthorizer {
    'dashboard.read','students.read','students.create','students.update','batches.read','teachers.read',
    'fees.read','fees.create','attendance.read','attendance.create','attendance.update',
    'enquiries.read','enquiries.create','enquiries.update','expenses.read','expenses.create',
-   'reminders.read','reports.read','analytics.read','action-logs.read'
+   'reminders.read','reports.read','analytics.read','action-logs.read','action-logs.create'
   ]
  ];
 
