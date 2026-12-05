@@ -8,6 +8,18 @@ use Ucc\Core\TenantContext;
 use Ucc\Services\AnalyticsService;
 use Ucc\Services\TuitionService;
 use Ucc\Services\TenantOnboardingService;
+use Ucc\Services\RazorpayService;
+
+$signatureSecret='ci-razorpay-test-secret';
+$subscriptionId='sub_ci_test_123';
+$paymentId='pay_ci_test_123';
+$checkoutSignature=hash_hmac('sha256',$paymentId.'|'.$subscriptionId,$signatureSecret);
+if(!RazorpayService::verifyCheckoutSignature($subscriptionId,$paymentId,$checkoutSignature,$signatureSecret))throw new RuntimeException('Razorpay subscription checkout signature verification failed');
+if(RazorpayService::verifyCheckoutSignature($subscriptionId,$paymentId,'invalid-signature',$signatureSecret))throw new RuntimeException('Razorpay accepted an invalid checkout signature');
+$webhookBody='{"event":"subscription.activated","payload":{}}';
+$webhookSignature=hash_hmac('sha256',$webhookBody,$signatureSecret);
+if(!RazorpayService::verifyWebhookSignature($webhookBody,$webhookSignature,$signatureSecret))throw new RuntimeException('Razorpay webhook signature verification failed');
+if(RazorpayService::verifyWebhookSignature($webhookBody,'invalid-signature',$signatureSecret))throw new RuntimeException('Razorpay accepted an invalid webhook signature');
 
 $db=Database::connection();
 $suffix=(string)random_int(100000,999999);
