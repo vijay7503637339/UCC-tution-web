@@ -202,7 +202,8 @@ final class TuitionService {
  }
  private static function normalize(string $field,mixed $value):mixed {
   if($value==='')return null;
-  if(in_array($field,['batch_id','teacher_id','student_id','converted_to_student_id','due_day'],true))return $value===null?null:(int)$value;
+  if(in_array($field,['batch_id','teacher_id','converted_to_student_id'],true))return $value===null||((int)$value<=0)?null:(int)$value;
+  if(in_array($field,['student_id','due_day'],true))return $value===null?null:(int)$value;
   if(in_array($field,['amount','monthly_fee','adjusted_fee'],true))return round((float)$value,2);
   if($field==='is_fees_advance')return (int)(bool)$value;
   if(in_array($field,['joined_on','fee_month','enquiry_date','expected_join_date','admission_date','expense_date'],true)){if($value===null)return null;$t=strtotime((string)$value);if(!$t)throw new RuntimeException('Invalid date');return date('Y-m-d',$t);}
