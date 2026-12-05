@@ -452,3 +452,25 @@ CREATE TABLE IF NOT EXISTS tenant_billing_events (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO schema_migrations(version) VALUES('20261205_002_commercial_phase4');
+
+
+-- Phase 5 Razorpay subscriptions extension (fresh installs).
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tenant_plans' AND COLUMN_NAME='razorpay_monthly_plan_id')=0,'ALTER TABLE tenant_plans ADD COLUMN razorpay_monthly_plan_id VARCHAR(190) NULL AFTER feature_flags','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tenant_plans' AND COLUMN_NAME='razorpay_annual_plan_id')=0,'ALTER TABLE tenant_plans ADD COLUMN razorpay_annual_plan_id VARCHAR(190) NULL AFTER razorpay_monthly_plan_id','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tenant_plans' AND COLUMN_NAME='razorpay_monthly_plan_amount')=0,'ALTER TABLE tenant_plans ADD COLUMN razorpay_monthly_plan_amount INT UNSIGNED NULL AFTER razorpay_annual_plan_id','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tenant_plans' AND COLUMN_NAME='razorpay_annual_plan_amount')=0,'ALTER TABLE tenant_plans ADD COLUMN razorpay_annual_plan_amount INT UNSIGNED NULL AFTER razorpay_monthly_plan_amount','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+SET @ucc_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tenant_subscriptions' AND COLUMN_NAME='grace_ends_at')=0,'ALTER TABLE tenant_subscriptions ADD COLUMN grace_ends_at DATETIME NULL AFTER current_period_ends_at','SELECT 1');
+PREPARE ucc_stmt FROM @ucc_sql; EXECUTE ucc_stmt; DEALLOCATE PREPARE ucc_stmt;
+
+INSERT INTO tenant_plans(plan_code,name,description,monthly_price,annual_price,max_students,max_staff,feature_flags,is_active)
+VALUES
+ ('basic','Basic','For a small tuition centre',299.00,NULL,NULL,NULL,JSON_OBJECT(),1),
+ ('standard','Standard','For a growing tuition centre',599.00,NULL,NULL,NULL,JSON_OBJECT(),1),
+ ('premium','Premium','For a larger tuition operation',999.00,NULL,NULL,NULL,JSON_OBJECT(),1)
+ON DUPLICATE KEY UPDATE name=VALUES(name),description=VALUES(description),monthly_price=VALUES(monthly_price),is_active=1;
+
+INSERT IGNORE INTO schema_migrations(version) VALUES('20261205_003_razorpay_subscriptions');
