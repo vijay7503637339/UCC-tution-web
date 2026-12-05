@@ -178,7 +178,7 @@ final class RazorpayService {
   $eventType=(string)($event['event']??'unknown');
   $subscription=$event['payload']['subscription']['entity']??[];
   $payment=$event['payload']['payment']['entity']??[];
-  $subscriptionId=(string)($subscription['id']??'');
+  $subscriptionId=(string)($subscription['id']??$payment['subscription_id']??'');
   if($subscriptionId==='')return ['received'=>true,'matched'=>false,'event'=>$eventType];
   $db=Database::connection();
   $q=$db->prepare('SELECT tenant_id FROM tenant_subscriptions WHERE external_subscription_id=? LIMIT 1');
@@ -243,10 +243,10 @@ final class RazorpayService {
  private static function mapStatus(string $status):string {
   return match($status){
    'active','authenticated'=>'active',
-   'halted','paused'=>'suspended',
+   'halted','paused','created'=>'suspended',
    'cancelled','completed','expired'=>'cancelled',
    'pending'=>'past_due',
-   default=>'trial'
+   default=>'suspended'
   };
  }
 
