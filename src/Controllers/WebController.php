@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace Ucc\Controllers;
 
 use Ucc\Core\Auth;
+use Ucc\Core\TenantAuthorizer;
 use Ucc\Core\Database;
 use Ucc\Core\Helpers as H;
 use Ucc\Core\Response;
@@ -16,6 +17,10 @@ final class WebController {
   if($path==='/login'){$method==='POST'?$this->login():$this->loginPage(); }
   if($path==='/logout'&&$method==='POST'){H::verifyCsrf();Auth::logout();Response::redirect('/login');}
   Auth::requireWeb();
+  $requiredPermission=$this->requiredPermission($path,$method);
+  if($requiredPermission!==null&&!TenantAuthorizer::allows($requiredPermission)){
+   Response::html($this->layout('Access denied','<div class="panel"><h2>Access denied</h2><p class="muted">Your current tuition-centre role does not have permission to open this page.</p></div>'),403);
+  }
   if($path==='/'||$path==='/dashboard')$this->dashboard();
   if($path==='/receiving'&&$method==='GET')$this->receivingDetail(null);
   if(preg_match('#^/receiving/(\\d{4}-\\d{2}-\\d{2})$#',$path,$receiving)&&$method==='GET')$this->receivingDetail($receiving[1]);
@@ -38,6 +43,27 @@ final class WebController {
   }
   Response::html($this->layout('Page not found','<div class="panel">Page not found.</div>'),404);
  }
+ private function requiredPermission(string $path,string $method):?string {
+  if($path==='/'||$path==='/dashboard')return 'dashboard.read';
+  if(str_starts_with($path,'/receiving'))return 'fees.read';
+  if($path==='/reports')return 'reports.read';
+  if($path==='/analytics')return 'analytics.read';
+  if($path==='/reminders')return 'reminders.read';
+  if($path==='/assistant')return 'reports.read';
+  if(str_starts_with($path,'/attendance'))return $method==='GET'?'attendance.read':'attendance.create';
+
+  if(preg_match('#^/(students|batches|teachers|fees|enquiries|expenses|action-logs)(?:/|$)#',$path,$m)){
+   $resource=$m[1];
+   if(preg_match('#/delete$#',$path))return $resource.'.delete';
+   if(preg_match('#/edit$#',$path))return $resource.'.update';
+   if(preg_match('#^/'.$resource.'/new$#',$path))return $resource.'.create';
+   if($resource==='enquiries'&&preg_match('#/convert$#',$path))return 'enquiries.update';
+   if($method==='POST'&&preg_match('#^/'.$resource.'/[0-9]+$#',$path))return $resource.'.update';
+   return $resource.'.read';
+  }
+  return null;
+ }
+
  private function login():never {
   H::verifyCsrf();
   if(Auth::login((string)($_POST['email']??''),(string)($_POST['password']??''))){H::flash('success','Welcome back.');Response::redirect('/');}
@@ -433,9 +459,9 @@ private function paymentDateLink(?string $paidOn):string {
  private function flashHtml(?array $flash):string {if(!$flash)return '';return '<div class="notice '.H::e($flash['type']).'">'.H::e($flash['message']).'</div>';}
  private function layout(string $title,string $content,bool $authed=true):string {
   $flash=$this->flashHtml(H::takeFlash());$user=Auth::user();
-  $nav=[['/','Dashboard','⌂'],['/students','Students','♙'],['/fees','Fees','₹'],['/batches','Batches','▦'],['/teachers','Teachers','♧'],['/attendance','Attendance','✓'],['/enquiries','Enquiries','◇'],['/expenses','Expenses','↗'],['/reports','Reports','▤'],['/analytics','Analytics','◫'],['/reminders','Reminders','◷'],['/assistant','Fee Agent','✦'],['/action-logs','Activity Logs','≡']];
+  $nav=[['/','Dashboard','⌂','dashboard.read'],['/students','Students','♙','students.read'],['/fees','Fees','₹','fees.read'],['/batches','Batches','▦','batches.read'],['/teachers','Teachers','♧','teachers.read'],['/attendance','Attendance','✓','attendance.read'],['/enquiries','Enquiries','◇','enquiries.read'],['/expenses','Expenses','↗','expenses.read'],['/reports','Reports','▤','reports.read'],['/analytics','Analytics','◫','analytics.read'],['/reminders','Reminders','◷','reminders.read'],['/assistant','Fee Agent','✦','reports.read'],['/action-logs','Activity Logs','≡','action-logs.read']];
   $html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.H::e($title).' · UCC Tuition Manager</title><link rel="stylesheet" href="/assets/app.css"></head><body>';
-  if($authed){$html.='<div class="app-shell"><aside class="sidebar"><a class="brand" href="/"><span class="logo">U</span><span><strong>UCC</strong><small>Tuition Manager</small></span></a><div class="nav-caption">WORKSPACE</div><nav>';foreach($nav as [$url,$label,$icon])$html.='<a class="'.(($_SERVER['REQUEST_URI']??'/')===$url?'active':'').'" href="'.$url.'"><span class="nav-icon">'.$icon.'</span>'.H::e($label).'</a>';$html.='</nav><div class="sidebar-foot"><span class="online-dot"></span>MySQL web workspace</div></aside><main class="main"><header class="topbar"><div><p class="eyebrow">UNIQUE COACHING CLASSES</p><h1>'.H::e($title).'</h1></div><div class="top-actions"><span class="user-chip">'.H::e($user['name']??'Admin').'<i></i></span><form method="post" action="/logout">'.$this->csrfInput().'<button class="btn secondary small-btn">Sign out</button></form></div></header>'.$flash.$content.'<footer>UCC Tuition Manager Web · Separate MySQL workspace · <span data-current-year></span></footer></main></div>';}
+  if($authed){$html.='<div class="app-shell"><aside class="sidebar"><a class="brand" href="/"><span class="logo">U</span><span><strong>UCC</strong><small>Tuition Manager</small></span></a><div class="nav-caption">WORKSPACE</div><nav>';foreach($nav as [$url,$label,$icon,$permission])if(TenantAuthorizer::allows($permission))$html.='<a class="'.(($_SERVER['REQUEST_URI']??'/')===$url?'active':'').'" href="'.$url.'"><span class="nav-icon">'.$icon.'</span>'.H::e($label).'</a>';$html.='</nav><div class="sidebar-foot"><span class="online-dot"></span>MySQL web workspace</div></aside><main class="main"><header class="topbar"><div><p class="eyebrow">UNIQUE COACHING CLASSES</p><h1>'.H::e($title).'</h1></div><div class="top-actions"><span class="user-chip">'.H::e($user['name']??'Admin').'<i></i></span><form method="post" action="/logout">'.$this->csrfInput().'<button class="btn secondary small-btn">Sign out</button></form></div></header>'.$flash.$content.'<footer>UCC Tuition Manager Web · Separate MySQL workspace · <span data-current-year></span></footer></main></div>';}
   else{$html.=$flash.$content;}
   $html.='<script src="/assets/app.js" defer></script></body></html>';return $html;
  }
