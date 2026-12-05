@@ -16,8 +16,11 @@ final class PlanLimitService {
   $trial=$sub['trial_ends_at']?strtotime((string)$sub['trial_ends_at']):null;
   if(in_array($sub['status'],['expired','cancelled','suspended'],true)||($period!==null&&$period<$now&&$sub['status']!=='trial')||($trial!==null&&$trial<$now&&$sub['status']==='trial'))throw new RuntimeException('Subscription is not active. Renew the plan to add students.');
   if($sub['max_students']!==null){
-   $c=Database::connection()->prepare("SELECT COUNT(*) FROM students WHERE tenant_id=? AND status='active'");
-   $c->execute([$tenantId]);
+   $c=Database::connection()->prepare("SELECT
+    (SELECT COUNT(*) FROM student_children c JOIN students s ON s.id=c.family_id AND s.tenant_id=c.tenant_id WHERE c.tenant_id=? AND c.is_active=1 AND s.status='active')
+    +
+    (SELECT COUNT(*) FROM students s WHERE s.tenant_id=? AND s.status='active' AND NOT EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=s.tenant_id AND c.family_id=s.id))");
+   $c->execute([$tenantId,$tenantId]);
    if((int)$c->fetchColumn()>=(int)$sub['max_students'])throw new RuntimeException('Your current plan student limit has been reached.');
   }
  }
