@@ -22,5 +22,19 @@ define('UCC_BASE_PATH',$basePath);
 date_default_timezone_set('Asia/Kolkata');
 error_reporting(E_ALL);
 ini_set('display_errors',($_ENV['APP_DEBUG']??'false')==='true'?'1':'0');
-set_exception_handler(static function(Throwable $e): void { error_log((string)$e); Response::json(['ok'=>false,'error'=>'Internal server error'],500); });
+set_exception_handler(static function(Throwable $e): void {
+ error_log((string)$e);
+ $requestPath=parse_url((string)($_SERVER['REQUEST_URI']??''),PHP_URL_PATH)?:'';
+ $apiPrefix=(UCC_BASE_PATH===''?'':UCC_BASE_PATH).'/api/';
+ if(str_starts_with($requestPath,$apiPrefix)){
+  if($e instanceof PDOException){
+   Response::json(['ok'=>false,'error'=>['code'=>'DATABASE_ERROR','message'=>'The request could not be completed due to a database error']],500);
+  }
+  if($e instanceof RuntimeException||$e instanceof InvalidArgumentException){
+   Response::json(['ok'=>false,'error'=>['code'=>'VALIDATION_ERROR','message'=>$e->getMessage()]],422);
+  }
+  Response::json(['ok'=>false,'error'=>['code'=>'INTERNAL_SERVER_ERROR','message'=>'The request could not be completed']],500);
+ }
+ Response::json(['ok'=>false,'error'=>['code'=>'INTERNAL_SERVER_ERROR','message'=>'Internal server error']],500);
+});
 Database::boot();
