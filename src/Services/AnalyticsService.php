@@ -8,7 +8,7 @@ final class AnalyticsService {
  public static function overview(string $month,array $filters=[]):array {
   if(!preg_match('/^\d{4}-\d{2}$/',$month))$month=date('Y-m');
   $start=$month.'-01';$end=date('Y-m-d',strtotime($start.' +1 month'));$db=Database::connection();
-  $familySql="SELECT s.class_name,COUNT(*) AS families,COALESCE(SUM(s.monthly_fee),0) AS expected FROM students s WHERE s.tenant_id=? AND s.status='active' AND s.joined_on<?";$familyParams=[TenantContext::id(),$end];
+  $familySql="SELECT s.class_name,COUNT(*) AS families,COALESCE(SUM(COALESCE(fa.adjusted_fee,s.monthly_fee)),0) AS expected FROM students s LEFT JOIN fee_adjustments fa ON fa.tenant_id=s.tenant_id AND fa.student_id=s.id AND fa.fee_month=? WHERE s.tenant_id=? AND s.status='active' AND s.joined_on<?";$familyParams=[$start,TenantContext::id(),$end];
   if(!empty($filters['batch_id'])){$familySql.=' AND EXISTS(SELECT 1 FROM student_children x WHERE x.family_id=s.id AND COALESCE(x.batch_id,s.batch_id)=? AND x.is_active=1)';$familyParams[]=(int)$filters['batch_id'];}
   $familySql.=' GROUP BY s.class_name ORDER BY s.class_name';$q=$db->prepare($familySql);$q->execute($familyParams);$rows=[];
   foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r){$key=(string)($r['class_name']?:'Unassigned');$rows[$key]=['class_name'=>$key,'families'=>(int)$r['families'],'expected'=>(float)$r['expected'],'students'=>0,'collected'=>0.0,'present'=>0,'absent'=>0,'leave'=>0];}
