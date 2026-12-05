@@ -7,6 +7,7 @@ use Ucc\Core\Database;
 use Ucc\Core\TenantContext;
 use Ucc\Services\AnalyticsService;
 use Ucc\Services\TuitionService;
+use Ucc\Services\TenantOnboardingService;
 
 $db=Database::connection();
 $suffix=(string)random_int(100000,999999);
