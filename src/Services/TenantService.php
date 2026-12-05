@@ -64,7 +64,7 @@ final class TenantService {
   if(!$values)throw new RuntimeException('No supported tuition-centre fields were provided');
   $set=implode(',',array_map(static fn($f)=>$f.'=?',array_keys($values)));
   $q=Database::connection()->prepare('UPDATE tenants SET '.$set.' WHERE id=?');
-  $params=array_values(array_filter($values,static fn($k)=>$k!=='__tenant_id',ARRAY_FILTER_USE_KEY));$params[]=TenantContext::id();
+  $params=array_values($values);$params[]=TenantContext::id();
   $q->execute($params);return self::current();
  }
 }
