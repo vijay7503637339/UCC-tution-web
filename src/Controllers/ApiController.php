@@ -10,6 +10,7 @@ use Ucc\Services\TuitionService;
 use Ucc\Services\AnalyticsService;
 use Ucc\Services\TenantService;
 use Ucc\Services\TenantOnboardingService;
+use Ucc\Services\RazorpayService;
 
 final class ApiController {
  public function handle(string $method,string $path):never {
@@ -21,6 +22,32 @@ final class ApiController {
   if($method==='POST'&&$path==='/api/v1/auth/invitations/accept'){
    $body=Request::json();
    Response::json(['ok'=>true,'data'=>TenantOnboardingService::acceptRegistration((string)($body['token']??''),(string)($body['name']??''),(string)($body['password']??''))],201);
+  }
+  if($method==='POST'&&$path==='/api/v1/webhooks/razorpay'){
+   $rawBody=file_get_contents('php://input')?:'';
+   $signature=(string)($_SERVER['HTTP_X_RAZORPAY_SIGNATURE']??'');
+   $eventId=(string)($_SERVER['HTTP_X_RAZORPAY_EVENT_ID']??'');
+   try{$result=RazorpayService::handleWebhook($rawBody,$signature,$eventId);}
+   catch(\RuntimeException $e){Response::json(['ok'=>false,'error'=>['code'=>'INVALID_WEBHOOK','message'=>$e->getMessage()]],400);}
+   Response::json(['ok'=>true,'data'=>$result]);
+  }
+  if($method==='GET'&&$path==='/api/v1/tenant/plans'){
+   Auth::requireApi();Auth::requirePermission('tenant.read');
+   Response::json(['ok'=>true,'data'=>['items'=>RazorpayService::plans()]]);
+  }
+  if($method==='GET'&&$path==='/api/v1/tenant/billing/status'){
+   Auth::requireApi();Auth::requirePermission('tenant.read');
+   Response::json(['ok'=>true,'data'=>RazorpayService::status()]);
+  }
+  if($method==='POST'&&$path==='/api/v1/tenant/billing/subscriptions'){
+   $user=Auth::requireApi();Auth::requirePermission('tenant.update');
+   $body=Request::json();
+   Response::json(['ok'=>true,'data'=>RazorpayService::createSubscription((string)($body['plan_code']??''),(string)($body['interval']??'monthly'),$user)],201);
+  }
+  if($method==='POST'&&$path==='/api/v1/tenant/billing/verify'){
+   Auth::requireApi();Auth::requirePermission('tenant.update');
+   $body=Request::json();
+   Response::json(['ok'=>true,'data'=>RazorpayService::verifyCheckout((string)($body['razorpay_subscription_id']??''),(string)($body['razorpay_payment_id']??''),(string)($body['razorpay_signature']??''))]);
   }
   if($method==='POST'&&$path==='/api/v1/auth/login')$this->login();
   if($method==='GET'&&$path==='/api/v1/auth/me'){
