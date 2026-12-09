@@ -390,20 +390,64 @@ final class TuitionService {
    $byDay[$date]['amount']+=$amount;$byDay[$date]['transactions']++;
   }
 
-  $todayStart=(new DateTimeImmutable('today',new \DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
-  $tomorrow=(new DateTimeImmutable($todayStart,new \DateTimeZone('Asia/Kolkata')))->modify('+1 day')->format('Y-m-d');
+  $timezone=new \\DateTimeZone('Asia/Kolkata');
+  $todayLocal=new DateTimeImmutable('today',$timezone);
+  $todayStart=$todayLocal->format('Y-m-d');
+  $tomorrow=$todayLocal->modify('+1 day')->format('Y-m-d');
+  $currentMonth=$todayLocal->format('Y-m');
   if($todayStart>=$start&&$todayStart<$end){
    $receivedToday=(float)($byDay[$todayStart]['amount']??0);
+   $todayTransactions=(int)($byDay[$todayStart]['transactions']??0);
   }else{
-   $todayPayments=self::receivedPayments($todayStart,$tomorrow,$filters);$receivedToday=0.0;
+   $todayPayments=self::receivedPayments($todayStart,$tomorrow,$filters);
+   $receivedToday=0.0;
    foreach($todayPayments as $payment)$receivedToday+=(float)$payment['amount'];
+   $todayTransactions=count($todayPayments);
   }
 
+  // Weekly and calendar-month receipts are independent of the selected fee
+  // month. Keep these aggregates server-side so the dashboard never has to
+  // download every fee row just to calculate the headline totals.
+  $weekStart=$todayLocal->modify('monday this week');
+  $weekEndExclusive=$weekStart->modify('+7 days');
+  $weekPayments=self::receivedPayments(
+   $weekStart->format('Y-m-d'),
+   $weekEndExclusive->format('Y-m-d'),
+   $filters
+  );
+  $weekByDay=[];$weekReceived=0.0;
+  foreach($weekPayments as $payment){
+   $date=(string)$payment['local_paid_date'];$amount=(float)$payment['amount'];
+   $weekReceived+=$amount;
+   if(!isset($weekByDay[$date]))$weekByDay[$date]=['amount'=>0.0,'transactions'=>0];
+   $weekByDay[$date]['amount']+=$amount;$weekByDay[$date]['transactions']++;
+  }
+  $weekDailyReceiving=[];
+  for($offset=0;$offset<7;$offset++){
+   $date=$weekStart->modify('+'.$offset.' days')->format('Y-m-d');
+   $weekDailyReceiving[]=[
+    'date'=>$date,
+    'amount'=>(float)($weekByDay[$date]['amount']??0),
+    'transactions'=>(int)($weekByDay[$date]['transactions']??0)
+   ];
+  }
+
+  $calendarMonthStart=$todayLocal->modify('first day of this month');
+  $calendarMonthEnd=$calendarMonthStart->modify('+1 month');
+  $calendarMonthPayments=$month===$currentMonth
+   ?$monthPayments
+   :self::receivedPayments(
+     $calendarMonthStart->format('Y-m-d'),
+     $calendarMonthEnd->format('Y-m-d'),
+     $filters
+    );
+  $calendarMonthReceived=0.0;
+  foreach($calendarMonthPayments as $payment)$calendarMonthReceived+=(float)$payment['amount'];
+
   // Show every elapsed day in the selected month, including zero-receipt days.
-  $monthDate=new DateTimeImmutable($start);
+  $monthDate=new DateTimeImmutable($start,$timezone);
   $daysInMonth=(int)$monthDate->format('t');
-  $currentMonth=date('Y-m');
-  $lastDay=$month===$currentMonth?(int)date('j'):($month<$currentMonth?$daysInMonth:0);
+  $lastDay=$month===$currentMonth?(int)$todayLocal->format('j'):($month<$currentMonth?$daysInMonth:0);
   $dailyReceiving=[];
   for($day=$lastDay;$day>=1;$day--){
    $date=$monthDate->setDate((int)$monthDate->format('Y'),(int)$monthDate->format('m'),$day)->format('Y-m-d');
@@ -422,7 +466,12 @@ final class TuitionService {
   return [
    'month'=>$month,'active_students'=>$activeChildren,'student_families'=>count($rows),
    'new_admissions'=>$new,'expected'=>$expected,'collected_for_month'=>$collected,
-   'received_during_month'=>$received,'received_today'=>$receivedToday,'daily_receiving'=>$dailyReceiving,
+   'received_during_month'=>$received,'received_today'=>$receivedToday,
+   'today_transactions'=>$todayTransactions,'daily_receiving'=>$dailyReceiving,
+   'week_receiving'=>$weekReceived,'week_transactions'=>count($weekPayments),
+   'week_daily_receiving'=>$weekDailyReceiving,
+   'calendar_month_receiving'=>$calendarMonthReceived,
+   'calendar_month_transactions'=>count($calendarMonthPayments),
    'pending'=>$pending,'overdue'=>$overdue,'overdue_count'=>$overdueCount,
    'paid_count'=>$paidCount,'partial_count'=>$partialCount,'unpaid_count'=>$unpaidCount,
    'expenses'=>$expenses,'net'=>$received-$expenses,'enquiries'=>$enquiries
