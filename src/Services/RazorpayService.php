@@ -152,7 +152,7 @@ final class RazorpayService {
 
   // Fetch the authoritative subscription snapshot before granting paid access.
   $remote=self::request('GET','/subscriptions/'.rawurlencode($subscriptionId));
-  $remoteStatus=(string)($remote['status']??'authenticated');
+  $remoteStatus=(string)($remote['status']??'');
   if(!in_array($remoteStatus,['authenticated','active'],true))throw new RuntimeException('Razorpay subscription is not in an authorised state.');
   $status='active';
   $periodStart=self::timestampToSql($remote['current_start']??$remote['start_at']??time());
