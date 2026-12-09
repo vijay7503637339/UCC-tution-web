@@ -79,6 +79,7 @@ try {
  if(!$attendance||($attendance['records'][(string)$childId]??null)!=='present')throw new RuntimeException('Attendance save/read failed');
  $analytics=AnalyticsService::overview($month);
  if((int)$analytics['totals']['students']<1)throw new RuntimeException('Student analytics failed');
+ if((int)$analytics['totals']['batches']<1||(int)$analytics['totals']['teachers']<1)throw new RuntimeException('Server-side analytics batch/teacher totals failed');
  $reminders=TuitionService::reminders($month);
  if(!count($reminders))throw new RuntimeException('Fee reminder calculation failed');
  if(abs((float)$reminders[0]['payable_for_month']-1000.0)>0.01||abs((float)$reminders[0]['pending_amount']-500.0)>0.01)throw new RuntimeException('Reminder fee-adjustment calculation failed');
