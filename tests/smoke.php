@@ -5,6 +5,7 @@ require dirname(__DIR__).'/src/bootstrap.php';
 use Ucc\Core\Auth;
 use Ucc\Core\Database;
 use Ucc\Core\TenantContext;
+use Ucc\Core\TenantAuthorizer;
 use Ucc\Services\AnalyticsService;
 use Ucc\Services\TuitionService;
 use Ucc\Services\TenantOnboardingService;
