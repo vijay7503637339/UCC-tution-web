@@ -390,7 +390,7 @@ final class TuitionService {
    $byDay[$date]['amount']+=$amount;$byDay[$date]['transactions']++;
   }
 
-  $timezone=new \\DateTimeZone('Asia/Kolkata');
+  $timezone=new \DateTimeZone('Asia/Kolkata');
   $todayLocal=new DateTimeImmutable('today',$timezone);
   $todayStart=$todayLocal->format('Y-m-d');
   $tomorrow=$todayLocal->modify('+1 day')->format('Y-m-d');
