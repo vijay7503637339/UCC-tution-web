@@ -26,7 +26,13 @@ final class AnalyticsService {
   foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r){$key=$r['class_name'];if(!isset($rows[$key]))$rows[$key]=['class_name'=>$key,'families'=>0,'expected'=>0.0,'students'=>0,'collected'=>0.0,'present'=>0,'absent'=>0,'leave'=>0];$status=$r['attendance_status'];if(isset($rows[$key][$status]))$rows[$key][$status]=(int)$r['total'];}
   if(!empty($filters['class_name']))$rows=array_filter($rows,static fn($r)=>$r['class_name']===(string)$filters['class_name']);
   uasort($rows,static fn($a,$b)=>strcmp($a['class_name'],$b['class_name']));
-  $total=['classes'=>count($rows),'families'=>0,'students'=>0,'expected'=>0.0,'collected'=>0.0,'present'=>0,'absent'=>0,'leave'=>0];
+  $batchCountQuery=$db->prepare('SELECT COUNT(*) FROM batches WHERE tenant_id=?');
+  $batchCountQuery->execute([TenantContext::id()]);
+  $batchCount=(int)$batchCountQuery->fetchColumn();
+  $teacherCountQuery=$db->prepare('SELECT COUNT(*) FROM teachers WHERE tenant_id=?');
+  $teacherCountQuery->execute([TenantContext::id()]);
+  $teacherCount=(int)$teacherCountQuery->fetchColumn();
+  $total=['classes'=>count($rows),'batches'=>$batchCount,'teachers'=>$teacherCount,'families'=>0,'students'=>0,'expected'=>0.0,'collected'=>0.0,'present'=>0,'absent'=>0,'leave'=>0];
   foreach($rows as $r)foreach($total as $k=>$v)if($k!=='classes')$total[$k]+=$r[$k]??0;
   return ['month'=>$month,'totals'=>$total,'classes'=>array_values($rows)];
  }
