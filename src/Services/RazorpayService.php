@@ -153,7 +153,7 @@ final class RazorpayService {
   // Fetch the authoritative subscription snapshot before granting paid access.
   $remote=self::request('GET','/subscriptions/'.rawurlencode($subscriptionId));
   $remoteStatus=(string)($remote['status']??'authenticated');
-  if(!in_array($remoteStatus,['authenticated','active','created'],true))throw new RuntimeException('Razorpay subscription is not in an authorised state.');
+  if(!in_array($remoteStatus,['authenticated','active'],true))throw new RuntimeException('Razorpay subscription is not in an authorised state.');
   $status='active';
   $periodStart=self::timestampToSql($remote['current_start']??$remote['start_at']??time());
   $periodEnd=self::timestampToSql($remote['current_end']??$remote['charge_at']??null);
@@ -214,8 +214,10 @@ final class RazorpayService {
 
  public static function status():?array {
   $q=Database::connection()->prepare("SELECT s.plan_code,p.name AS plan_name,s.status,s.billing_interval,s.starts_at,s.current_period_starts_at,s.current_period_ends_at,s.grace_ends_at,s.cancelled_at,s.external_subscription_id FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
-  $q->execute([TenantContext::id()]);$row=$q->fetch(\PDO::FETCH_ASSOC);
+  $q->execute([TenantContext::id()]);$row=$q->fetch(\\PDO::FETCH_ASSOC);
   if(!$row)return null;
+  $row['subscription_locked']=!empty($row['external_subscription_id'])
+   &&in_array((string)$row['status'],['created','trial','active','past_due','suspended'],true);
   unset($row['external_subscription_id']);
   return $row;
  }
