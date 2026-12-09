@@ -43,3 +43,34 @@ Both keys are stored in the existing `tenant_settings` table and isolated by the
 ## Deployment note
 
 Apply the existing commercial migrations to the target MySQL database before enabling the API build. Do not configure production Razorpay keys until Test Mode checkout and webhook verification have been exercised.
+
+
+## Server-side Dashboard, Analytics and Reports
+
+All three endpoints require a tenant bearer token and the matching role permission:
+
+- `GET /api/v1/dashboard?month=YYYY-MM` — selected fee-month expected, collected, pending, overdue, paid/partial/unpaid counts; current-day receiving; selected-month daily receiving; current calendar week and current calendar month receipt totals; expenses, net and enquiry count.
+- `GET /api/v1/analytics?month=YYYY-MM` — tenant-scoped family/student/class totals, batch and teacher counts, expected/collected fees, and class-wise attendance totals (present/absent/leave).
+- `GET /api/v1/reports/fees?month=YYYY-MM` — fee-report aggregate using the same server-side dashboard calculation.
+
+Dashboard response additions:
+
+- `active_students`, `new_admissions`, `student_families`
+- `today_transactions`
+- `week_receiving`, `week_transactions`, `week_daily_receiving`
+- `calendar_month_receiving`, `calendar_month_transactions`
+- `daily_receiving` for the selected fee month
+
+The selected `month` controls the fee expectation/collection report. The week and calendar-month receiving totals always describe the current calendar week and month and are calculated from the actual receipt date in Asia/Kolkata. All queries are restricted by the authenticated tenant; Flutter may still load individual records for drill-down lists, but headline financial totals come from PHP.
+
+## Billing API contract
+
+- `GET /api/v1/tenant/plans` returns configured plan prices, limits and feature flags.
+- `GET /api/v1/tenant/billing/status` returns the current plan/status and the boolean `subscription_locked`. The provider's subscription ID is never exposed to Flutter.
+- `POST /api/v1/tenant/billing/subscriptions` creates a Razorpay subscription for `plan_code` and `interval` (`monthly` or `annual`) and returns the native Checkout options.
+- `POST /api/v1/tenant/billing/verify` accepts `razorpay_subscription_id`, `razorpay_payment_id` and `razorpay_signature`. PHP validates the HMAC signature and fetches the authoritative Razorpay subscription status before activating the paid plan.
+- `POST /api/v1/webhooks/razorpay` receives signed provider lifecycle events.
+
+Only tenant members with `tenant.update` may create and verify a subscription. The Flutter client hides Billing for members without `tenant.read`, and disables purchase while `subscription_locked` is true to prevent duplicate subscriptions.
+
+The currently seeded annual prices remain unconfigured (null) until the plan/pricing policy is approved. The mobile Checkout screen disables an interval when the API reports no positive price. Razorpay Checkout is native Android/iOS; a Flutter web build remains view-only.
