@@ -66,6 +66,12 @@ try {
  if(abs((float)$dashboard['expected']-1000.0)>0.01)throw new RuntimeException('Dashboard month-specific fee adjustment failed');
  if(abs((float)$dashboard['collected_for_month']-500.0)>0.01)throw new RuntimeException('Dashboard collection calculation failed');
  if(abs((float)$dashboard['pending']-500.0)>0.01)throw new RuntimeException('Dashboard pending calculation failed');
+ if(!array_key_exists('week_receiving',$dashboard)||!array_key_exists('week_daily_receiving',$dashboard)||!array_key_exists('calendar_month_receiving',$dashboard))throw new RuntimeException('Server-side weekly/month dashboard aggregates are missing');
+ if((float)$dashboard['week_receiving']<500.0||(float)$dashboard['calendar_month_receiving']<500.0)throw new RuntimeException('Server-side weekly/month receiving totals failed');
+ if((int)$dashboard['today_transactions']<1)throw new RuntimeException('Server-side today transaction count failed');
+ TenantContext::set(1,1,'teacher');
+ if(!TenantAuthorizer::allows('attendance.create')||TenantAuthorizer::allows('fees.create'))throw new RuntimeException('Tenant role permission policy failed');
+ TenantContext::set(1,1,'owner');
  $profile=TuitionService::find('students',$studentId);
  if(!$profile||count($profile['children'])!==1)throw new RuntimeException('Student child-profile save/read failed');
  $attendance=TuitionService::find('attendance',date('Y-m-d').'_'.$batchId);
