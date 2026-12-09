@@ -214,7 +214,7 @@ final class RazorpayService {
 
  public static function status():?array {
   $q=Database::connection()->prepare("SELECT s.plan_code,p.name AS plan_name,s.status,s.billing_interval,s.starts_at,s.current_period_starts_at,s.current_period_ends_at,s.grace_ends_at,s.cancelled_at,s.external_subscription_id FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
-  $q->execute([TenantContext::id()]);$row=$q->fetch(\\PDO::FETCH_ASSOC);
+  $q->execute([TenantContext::id()]);$row=$q->fetch(\PDO::FETCH_ASSOC);
   if(!$row)return null;
   $row['subscription_locked']=!empty($row['external_subscription_id'])
    &&in_array((string)$row['status'],['created','trial','active','past_due','suspended'],true);
