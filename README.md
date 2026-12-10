@@ -220,3 +220,36 @@ API routes (all tenant routes require a bearer token):
 Configure the webhook URL in Razorpay Dashboard as `https://YOUR-DOMAIN/api/v1/webhooks/razorpay` and subscribe at least to `subscription.activated`, `subscription.charged`, `subscription.halted`, `subscription.cancelled`, `subscription.paused`, `subscription.resumed` and `payment.failed`. Test mode must be used first. The backend currently maps failed payments to a 3-day grace period and halted/paused subscriptions to suspended access.
 
 Important: the backend routes and verification/webhook handling are implemented, but a complete customer-facing plan selection/checkout screen in the PHP admin UI and Flutter UI is a separate frontend task. No live payment has been attempted and Razorpay credentials/webhook setup are not available in this repository change. Refunds, invoices/GST, automated plan changes and customer self-service cancellation are not included yet.
+
+
+## Platform Super Admin API — Phase 6
+
+A separate Platform Super Admin authentication boundary and global management API is available for the UCC SaaS owner. It is independent of tenant-owner login and does not use tenant membership tokens.
+
+**Apply the migration after commercial Phase 1/2, Phase 4 and Phase 5 migrations:**
+
+- \`database/migrations/20261210_004_platform_admin.sql\`
+
+Then create the first platform Super Admin using a trusted cPanel Terminal / SSH session from the project root:
+
+\`\`\`sh
+php bin/create-platform-admin.php --name="Platform Owner" --email="owner@example.com"
+\`\`\`
+
+The CLI prompts for a password of at least 16 characters. It is never exposed as a public web route. Additional platform roles can be provisioned with \`--role=finance_admin\`, \`operations_admin\`, \`support_admin\` or \`viewer\`.
+
+Base path: \`/api/v1/platform-admin\`. Login is \`POST /auth/login\`; all other routes require the platform-admin bearer token. Main modules:
+
+- Global dashboard: \`GET /dashboard\`
+- Tuition centres: \`GET /tenants\`, \`GET /tenants/{id}\`, \`PATCH /tenants/{id}\`
+- Global users: \`GET /users\`, \`GET /users/{id}\`, \`PATCH /users/{id}\`
+- Centre memberships: \`PATCH /users/{user_id}/memberships/{membership_id}\`
+- Plans: \`GET/POST /plans\`, \`GET/PATCH/DELETE /plans/{plan_code}\`
+- Subscriptions: \`GET /subscriptions\`, \`GET/PATCH /subscriptions/{tenant_id}\`
+- Audit trail: \`GET /audit-logs\`
+
+Tenant suspension/closure revokes tenant API tokens. Global user deactivation/session revocation also revokes tokens. The last active tuition-centre owner cannot be demoted or removed. Manual subscription changes require a reason and are audited. Plan deletion is soft-deactivation when centres are assigned; the built-in Pilot plan is protected.
+
+Full API contracts, permission roles and rollout instructions: [docs/PLATFORM_ADMIN_API.md](docs/PLATFORM_ADMIN_API.md).
+
+This phase provides the backend APIs only. A separate Super Admin browser UI is still required to consume these endpoints.
