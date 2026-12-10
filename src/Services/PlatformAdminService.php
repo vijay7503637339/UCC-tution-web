@@ -403,17 +403,21 @@ final class PlatformAdminService {
  }
 
  private static function normalizePlan(array $data,?array $existing=null):array {
-  $name=trim((string)($data['name']??$existing['name']??''));
+  $value=static function(string $key,mixed $default=null)use($data):mixed {
+   return array_key_exists($key,$data)?$data[$key]:$default;
+  };
+  $name=trim((string)$value('name',$existing['name']??''));
   if($name==='')throw new RuntimeException('Plan name is required.');
-  $description=$data['description']??$existing['description']??null;
+  if(strlen($name)>100)throw new RuntimeException('Plan name cannot exceed 100 characters.');
+  $description=$value('description',$existing['description']??null);
   if($description!==null){$description=trim((string)$description);if(strlen($description)>500)throw new RuntimeException('Plan description cannot exceed 500 characters.');}
-  $monthly=self::normalizePrice($data['monthly_price']??$existing['monthly_price']??null,'monthly_price');
-  $annual=self::normalizePrice($data['annual_price']??$existing['annual_price']??null,'annual_price');
-  $students=self::normalizeLimit($data['max_students']??$existing['max_students']??null,'max_students');
-  $staff=self::normalizeLimit($data['max_staff']??$existing['max_staff']??null,'max_staff');
-  $features=$data['feature_flags']??self::jsonValue($existing['feature_flags']??null)??[];
+  $monthly=self::normalizePrice($value('monthly_price',$existing['monthly_price']??null),'monthly_price');
+  $annual=self::normalizePrice($value('annual_price',$existing['annual_price']??null),'annual_price');
+  $students=self::normalizeLimit($value('max_students',$existing['max_students']??null),'max_students');
+  $staff=self::normalizeLimit($value('max_staff',$existing['max_staff']??null),'max_staff');
+  $features=$value('feature_flags',self::jsonValue($existing['feature_flags']??null)??[]);
   if(!is_array($features))throw new RuntimeException('feature_flags must be a JSON object or array.');
-  $active=$data['is_active']??$existing['is_active']??true;
+  $active=$value('is_active',$existing['is_active']??true);
   if(!is_bool($active)&&!in_array($active,[0,1,'0','1'],true))throw new RuntimeException('is_active must be true or false.');
   return [
    'name'=>$name,'description'=>$description,'monthly_price'=>$monthly,'annual_price'=>$annual,
