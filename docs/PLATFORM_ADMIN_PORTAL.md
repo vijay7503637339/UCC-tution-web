@@ -32,3 +32,15 @@ The UI uses a separate session name (ucc_platform_admin_session) from the tenant
 Use HTTPS in production. Keep .env and database files outside the public document root.
 
 This is a Super Admin backend management UI. It does not yet include a global all-tenant refund/settlement reconciliation screen or support-ticket module.
+
+ 
+## Tuition-centre data inspection
+
+The Tuition Centre profile now has read-only drill-down links for:
+- Student directory (active, inactive and all student profiles), searchable and paginated.
+- Individual student profiles with parent/family account details, sibling/student records, academic placement, total recorded payments, payment count and fee-payment history.
+- Batch directory with assigned teacher, schedule and active student count.
+- Teacher directory with subject, phone, assigned batch count and active student count.
+- Fee payment ledger with total collected, current-month collections, fee month, payment date, method and note.
+
+These are platform-admin, tenant-scoped read-only screens. Fee payments are linked to the family account in the current data model, so a student profile displays the payment history of that student's family account and does not duplicate payment rows across siblings.

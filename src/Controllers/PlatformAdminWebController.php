@@ -24,6 +24,11 @@ final class PlatformAdminWebController {
   $this->authenticate();
   if(($path==='/platform-admin'||$path==='/platform-admin/dashboard')&&$method==='GET')$this->dashboard();
   if($path==='/platform-admin/tenants'&&$method==='GET')$this->tenants();
+  if(preg_match('#^/platform-admin/tenants/([0-9]+)/students/([0-9]+)$#',$path,$m)&&$method==='GET')$this->tenantStudent((int)$m[1],(int)$m[2]);
+  if(preg_match('#^/platform-admin/tenants/([0-9]+)/students$#',$path,$m)&&$method==='GET')$this->tenantStudents((int)$m[1]);
+  if(preg_match('#^/platform-admin/tenants/([0-9]+)/batches$#',$path,$m)&&$method==='GET')$this->tenantBatches((int)$m[1]);
+  if(preg_match('#^/platform-admin/tenants/([0-9]+)/teachers$#',$path,$m)&&$method==='GET')$this->tenantTeachers((int)$m[1]);
+  if(preg_match('#^/platform-admin/tenants/([0-9]+)/fees$#',$path,$m)&&$method==='GET')$this->tenantFees((int)$m[1]);
   if(preg_match('#^/platform-admin/tenants/([0-9]+)$#',$path,$m)&&$method==='GET')$this->tenant((int)$m[1]);
   if(preg_match('#^/platform-admin/tenants/([0-9]+)/save$#',$path,$m)&&$method==='POST')$this->saveTenant((int)$m[1]);
   if($path==='/platform-admin/users'&&$method==='GET')$this->users();
@@ -94,6 +99,7 @@ final class PlatformAdminWebController {
  private function select(string $name,string $label,array $options,mixed $selected=null):string{$h='<label class="pa-field"><span>'.$this->e($label).'</span><select name="'.$this->e($name).'">';foreach($options as $v=>$text)$h.='<option value="'.$this->e($v).'"'.((string)$selected===(string)$v?' selected':'').'>'.$this->e($text).'</option>';return $h.'</select></label>';}
  private function pageHeader(string $eyebrow,string $title,string $description,string $actions=''):string{return '<div class="pa-page-heading"><div><p class="pa-eyebrow">'.$this->e($eyebrow).'</p><h2>'.$this->e($title).'</h2><p>'.$this->e($description).'</p></div>'.$actions.'</div>';}
  private function stat(string $label,string $value,string $note,string $symbol,string $tone):string{return '<article class="pa-stat"><div><span>'.$this->e($label).'</span><i class="'.$tone.'">'.$symbol.'</i></div><strong>'.$this->e($value).'</strong><small>'.$this->e($note).'</small></article>';}
+ private function linkedStat(string $label,string $value,string $note,string $symbol,string $tone,string $href):string{return '<a class="pa-stat pa-stat-link" href="'.$this->e($href).'"><div><span>'.$this->e($label).'</span><i class="'.$tone.'">'.$symbol.'</i></div><strong>'.$this->e($value).'</strong><small>'.$this->e($note).'</small></a>';}
  private function emptyRow(int $n,string $msg='No records found.'):string{return '<tr><td class="pa-empty" colspan="'.$n.'">'.$this->e($msg).'</td></tr>';}
  private function page(string $title,string $body,int $status=200):never{Response::html($this->document($title,$body),$status);}
  private function loginPage():never {
@@ -159,7 +165,7 @@ final class PlatformAdminWebController {
  private function tenant(int $id):never {
   $this->guard('tenants.read');$d=PlatformAdminService::tenantDetail($id);$t=$d['tenant'];$sub=$d['subscription'];$u=$d['usage']['details'];
   $body='<div class="pa-back"><a href="/platform-admin/tenants">← All tuition centres</a><span>Centre #'.$id.'</span></div>'.$this->pageHeader('TUITION CENTRE PROFILE',(string)$t['name'],'Owner details, platform usage, memberships and subscription.');
-  $body.='<div class="pa-stats-grid">'.$this->stat('Active students',number_format((int)$d['usage']['students']),'Student profiles','▤','blue').$this->stat('Active users',number_format((int)$u['active_users']),'Centre memberships','♙','violet').$this->stat('Teachers',number_format((int)$u['teachers']),'Registered teachers','✦','cyan').$this->stat('API sessions',number_format((int)$u['active_api_tokens']),'Unexpired sessions','⌁','green').'</div>';
+  $body.='<div class="pa-stats-grid">'.$this->linkedStat('Active students',number_format((int)$d['usage']['students']),'Open student directory','▤','blue','/platform-admin/tenants/'.$id.'/students').$this->linkedStat('Batches',number_format((int)$u['batches']),'View academic batches','▦','violet','/platform-admin/tenants/'.$id.'/batches').$this->linkedStat('Teachers',number_format((int)$u['teachers']),'View teaching staff','✦','cyan','/platform-admin/tenants/'.$id.'/teachers').$this->linkedStat('Total fees collected',$this->money($u['fees_collected']??0),number_format((int)($u['fee_payments']??0)).' payment records','₹','green','/platform-admin/tenants/'.$id.'/fees').$this->stat('Active users',number_format((int)$u['active_users']),'Centre memberships','♙','violet').$this->stat('API sessions',number_format((int)$u['active_api_tokens']),'Unexpired sessions','⌁','green').'</div>'.$this->tenantTabs($id,'overview');
   $body.='<div class="pa-two-col"><section class="pa-panel"><div class="pa-panel-head"><div><h3>Centre information</h3><p>Edit contact details or centre access status</p></div>'.$this->badge((string)$t['status']).'</div>';
   if($this->can('tenants.update'))$body.='<form method="post" action="/platform-admin/tenants/'.$id.'/save" class="pa-form-grid">'.$this->csrfField().$this->field('name','Centre name',$t['name']).$this->field('contact_name','Contact person',$t['contact_name']).$this->field('contact_email','Contact email',$t['contact_email'],'email').$this->field('contact_phone','Contact phone',$t['contact_phone'],'tel').$this->field('timezone','Timezone',$t['timezone']).$this->field('currency','Currency',$t['currency']).$this->select('status','Centre status',['active'=>'Active','suspended'=>'Suspended','closed'=>'Closed'],$t['status']).'<div class="pa-form-actions"><button class="pa-btn primary">Save centre</button></div></form>';
   else $body.='<div class="pa-readonly"><b>'.$this->e($t['name']).'</b><p>'.$this->e($t['contact_name']).' · '.$this->e($t['contact_email']).'</p><p>'.$this->e($t['contact_phone']).' · '.$this->e($t['timezone']).' · '.$this->e($t['currency']).'</p></div>';
@@ -173,6 +179,145 @@ final class PlatformAdminWebController {
   $body.='<section class="pa-panel pa-section"><div class="pa-panel-head"><div><h3>Recent billing events</h3><p>Latest provider activity</p></div></div><div class="pa-table-wrap"><table class="pa-table"><thead><tr><th>Event</th><th>Amount</th><th>Status</th><th>Created</th></tr></thead><tbody>'.$events.($events===''?$this->emptyRow(4):'').'</tbody></table></div></section>';
   $this->page('Tuition Centre · '.$t['name'],$body);
  }
+
+ private function tenantTabs(int $tenantId,string $active):string {
+  $tabs=[
+   'overview'=>['Centre overview','/platform-admin/tenants/'.$tenantId],
+   'students'=>['Students','/platform-admin/tenants/'.$tenantId.'/students'],
+   'batches'=>['Batches','/platform-admin/tenants/'.$tenantId.'/batches'],
+   'teachers'=>['Teachers','/platform-admin/tenants/'.$tenantId.'/teachers'],
+   'fees'=>['Fees & payments','/platform-admin/tenants/'.$tenantId.'/fees']
+  ];
+  $html='<nav class="pa-tenant-tabs" aria-label="Tuition centre sections">';
+  foreach($tabs as $key=>$tab)$html.='<a class="pa-tenant-tab'.($active===$key?' active':'').'" href="'.$tab[1].'">'.$this->e($tab[0]).'</a>';
+  return $html.'</nav>';
+ }
+
+ private function tenantStudents(int $id):never {
+  $this->guard('tenants.read');
+  $f=[
+   'q'=>trim((string)($_GET['q']??'')),
+   'status'=>(string)($_GET['status']??'active'),
+   'page'=>max(1,(int)($_GET['page']??1)),
+   'per_page'=>25
+  ];
+  $r=PlatformAdminService::tenantStudents($id,$f);$t=$r['tenant'];$rows='';
+  foreach($r['items'] as $student){
+   $studentId=(int)$student['student_id'];
+   $rows.='<tr><td><a class="pa-link" href="/platform-admin/tenants/'.$id.'/students/'.$studentId.'"><b>'.$this->e($student['student_name']).'</b></a><small>Student #'.$studentId.' · Family #'.(int)$student['family_id'].'</small></td>'
+    .'<td>'.$this->e($student['parent_name']).'<small>'.$this->e($student['guardian_phone']).'</small></td>'
+    .'<td>'.$this->e($student['class_name']?:'—').'</td>'
+    .'<td>'.$this->e($student['batch_name']?:'—').'<small>'.$this->e($student['teacher_name']?:'No teacher assigned').'</small></td>'
+    .'<td>'.$this->money($student['monthly_fee']).'<small>Family monthly fee</small></td>'
+    .'<td>'.$this->money($student['total_paid']).'<small>'.(int)$student['payment_count'].' payments · family total</small></td>'
+    .'<td>'.$this->badge((string)$student['status']).'</td>'
+    .'<td><a class="pa-btn quiet small" href="/platform-admin/tenants/'.$id.'/students/'.$studentId.'">Profile →</a></td></tr>';
+  }
+  $base='/platform-admin/tenants/'.$id.'/students';
+  $body='<div class="pa-back"><a href="/platform-admin/tenants/'.$id.'">← Centre overview</a><span>'.$this->e($t['name']).' · Student directory</span></div>'
+   .$this->pageHeader('TUITION CENTRE · STUDENTS','Student directory','Student-level records with parent account, class, batch and fee details.')
+   .$this->tenantTabs($id,'students');
+  $body.='<form method="get" class="pa-filter compact" action="'.$base.'">'.$this->field('q','Search students',$f['q'],'search','placeholder="Student, parent, class, batch, phone or ID"').$this->select('status','Student status',['active'=>'Active students','inactive'=>'Inactive students','all'=>'All students'],$f['status']).'<div class="pa-filter-actions"><button class="pa-btn primary">Apply</button><a class="pa-btn quiet" href="'.$base.'">Reset</a></div></form>';
+  $body.='<section class="pa-panel pa-section"><div class="pa-panel-head"><div><h3>Students of '.$this->e($t['name']).'</h3><p>'.number_format((int)$r['pagination']['total']).' student records · Each row opens the student profile and family fee history.</p></div></div>'
+   .'<div class="pa-table-wrap"><table class="pa-table"><thead><tr><th>Student</th><th>Parent / family</th><th>Class</th><th>Batch / teacher</th><th>Monthly fee</th><th>Fees paid</th><th>Status</th><th></th></tr></thead><tbody>'.$rows.($rows===''?$this->emptyRow(8,'No students found for this centre and filter.'):'').'</tbody></table></div>'
+   .$this->pagination($r['pagination'],$base,$f).'</section>';
+  $this->page('Students · '.$t['name'],$body);
+ }
+
+ private function tenantStudent(int $id,int $studentId):never {
+  $this->guard('tenants.read');
+  $d=PlatformAdminService::tenantStudentDetail($id,$studentId);$t=$d['tenant'];$s=$d['student'];$summary=$d['fee_summary'];
+  $paymentRows='';
+  foreach($d['fee_history'] as $payment){
+   $paymentRows.='<tr><td>'.$this->e($payment['fee_month']).'</td><td>'.$this->e($payment['paid_on']).'</td><td><b>'.$this->money($payment['amount']).'</b></td><td>'.$this->e($payment['method']?:'—').'</td><td>'.$this->e($payment['note']?:'—').'</td></tr>';
+  }
+  $adjustmentRows='';
+  foreach($d['fee_adjustments'] as $adjustment){
+   $adjustmentRows.='<tr><td>'.$this->e($adjustment['fee_month']).'</td><td>'.$this->money($adjustment['adjusted_fee']).'</td><td>'.$this->e($adjustment['reason']?:'—').'</td><td>'.$this->e($adjustment['updated_at']?:'—').'</td></tr>';
+  }
+  $familyRows='';
+  foreach($d['family_students'] as $member){
+   $memberId=(int)$member['student_id'];
+   $familyRows.='<tr><td><a class="pa-link" href="/platform-admin/tenants/'.$id.'/students/'.$memberId.'">'.$this->e($member['student_name']).'</a><small>Student #'.$memberId.'</small></td><td>'.$this->e($member['class_name']?:'—').'</td><td>'.$this->e($member['batch_name']?:'—').'</td><td>'.$this->badge((string)$member['status']).'</td></tr>';
+  }
+  $back='/platform-admin/tenants/'.$id.'/students';
+  $body='<div class="pa-back"><a href="'.$back.'">← All students</a><span>'.$this->e($t['name']).' · Student #'.$studentId.'</span></div>'
+   .$this->pageHeader('STUDENT PROFILE',(string)$s['student_name'],'Student profile, family account, academic placement and complete recorded fee history.')
+   .$this->tenantTabs($id,'students');
+  $body.='<div class="pa-stats-grid">'
+   .$this->stat('Monthly family fee',$this->money($summary['monthly_fee']),'Tuition fee configured on parent account','₹','blue')
+   .$this->stat('Total fees paid',$this->money($summary['total_paid']),'All recorded payments for this family','↗','green')
+   .$this->stat('Payment records',number_format($summary['payment_count']),'Recorded fee transactions','▤','violet')
+   .$this->stat('Family students',number_format($summary['active_students']).' active',''.$summary['total_students'].' total child profiles','♙','cyan')
+   .'</div>';
+  $body.='<div class="pa-two-col"><section class="pa-panel"><div class="pa-panel-head"><div><h3>Student information</h3><p>Student-level academic record</p></div>'.$this->badge((string)$s['status']).'</div><div class="pa-info-grid">'
+   .'<div><small>Student name</small><b>'.$this->e($s['student_name']).'</b></div>'
+   .'<div><small>Class</small><b>'.$this->e($s['class_name']?:'—').'</b></div>'
+   .'<div><small>Batch</small><b>'.$this->e($s['batch_name']?:'—').'</b></div>'
+   .'<div><small>Teacher</small><b>'.$this->e($s['teacher_name']?:'—').'</b></div>'
+   .'<div><small>Admission date</small><b>'.$this->e($s['joined_on']?:'—').'</b></div>'
+   .'<div><small>Student ID</small><b>#'.(int)$s['student_id'].'</b></div>'
+   .'</div></section><section class="pa-panel"><div class="pa-panel-head"><div><h3>Parent / family account</h3><p>Fee ownership and contact information</p></div></div><div class="pa-info-grid">'
+   .'<div><small>Parent / account name</small><b>'.$this->e($s['parent_name']).'</b></div>'
+   .'<div><small>Family account ID</small><b>#'.(int)$s['family_id'].'</b></div>'
+   .'<div><small>Guardian phone</small><b>'.$this->e($s['guardian_phone']?:'—').'</b></div>'
+   .'<div><small>Monthly family fee</small><b>'.$this->money($s['monthly_fee']).'</b></div>'
+   .'<div><small>Fee due day</small><b>'.(int)$s['due_day'].'</b></div>'
+   .'<div><small>Family status</small><b>'.$this->badge((string)$s['family_status']).'</b></div>'
+   .'</div></section></div>';
+  $body.='<section class="pa-panel pa-section"><div class="pa-panel-head"><div><h3>Children in this family account</h3><p>All sibling/student profiles linked to the same fee account.</p></div><span class="pa-soft-label">'.count($d['family_students']).' profiles</span></div><div class="pa-table-wrap"><table class="pa-table"><thead><tr><th>Student</th><th>Class</th><th>Batch</th><th>Status</th></tr></thead><tbody>'.$familyRows.'</tbody></table></div></section>';
+  $body.='<section class="pa-panel pa-section"><div class="pa-panel-head"><div><h3>Fee payment history</h3><p>Payments are linked to family account #'.(int)$s['family_id'].'; amounts are shown once per payment record.</p></div><span class="pa-soft-label">'.$this->money($summary['total_paid']).' total paid</span></div><div class="pa-table-wrap"><table class="pa-table"><thead><tr><th>Fee month</th><th>Payment date</th><th>Amount</th><th>Method</th><th>Note</th></tr></thead><tbody>'.$paymentRows.($paymentRows===''?$this->emptyRow(5,'No fee payments have been recorded for this family yet.'):'').'</tbody></table></div></section>';
+  $body.='<section class="pa-panel pa-section"><div class="pa-panel-head"><div><h3>Fee adjustments</h3><p>Recorded fee changes or concessions for the family account.</p></div></div><div class="pa-table-wrap"><table class="pa-table"><thead><tr><th>Fee month</th><th>Adjusted fee</th><th>Reason</th><th>Updated at</th></tr></thead><tbody>'.$adjustmentRows.($adjustmentRows===''?$this->emptyRow(4,'No fee adjustments recorded.'):'').'</tbody></table></div></section>';
+  $this->page('Student · '.$s['student_name'],$body);
+ }
+
+ private function tenantBatches(int $id):never {
+  $this->guard('tenants.read');$f=['q'=>trim((string)($_GET['q']??'')),'page'=>max(1,(int)($_GET['page']??1)),'per_page'=>25];
+  $r=PlatformAdminService::tenantBatches($id,$f);$t=$r['tenant'];$rows='';
+  foreach($r['items'] as $batch){
+   $rows.='<tr><td><b>'.$this->e($batch['name']).'</b><small>Batch #'.(int)$batch['id'].'</small></td><td>'.$this->e($batch['subject']?:'—').'</td><td>'.$this->e($batch['schedule']?:'—').'</td><td>'.$this->e($batch['teacher_name']?:'Not assigned').'</td><td>'.$this->e(number_format((int)$batch['active_students'])).'</td></tr>';
+  }
+  $base='/platform-admin/tenants/'.$id.'/batches';
+  $body='<div class="pa-back"><a href="/platform-admin/tenants/'.$id.'">← Centre overview</a><span>'.$this->e($t['name']).' · Batches</span></div>'
+   .$this->pageHeader('TUITION CENTRE · BATCHES','Academic batches','All batches, subjects, schedules, assigned teachers and active student counts.')
+   .$this->tenantTabs($id,'batches')
+   .'<form method="get" class="pa-filter compact" action="'.$base.'">'.$this->field('q','Search batches',$f['q'],'search','placeholder="Batch, subject, teacher or ID"').'<div class="pa-filter-actions"><button class="pa-btn primary">Apply</button><a class="pa-btn quiet" href="'.$base.'">Reset</a></div></form>'
+   .'<section class="pa-panel pa-section"><div class="pa-panel-head"><div><h3>Batch directory</h3><p>'.number_format((int)$r['pagination']['total']).' batches</p></div></div><div class="pa-table-wrap"><table class="pa-table"><thead><tr><th>Batch</th><th>Subject</th><th>Schedule</th><th>Teacher</th><th>Active students</th></tr></thead><tbody>'.$rows.($rows===''?$this->emptyRow(5,'No batches found for this tuition centre.'):'').'</tbody></table></div>'.$this->pagination($r['pagination'],$base,$f).'</section>';
+  $this->page('Batches · '.$t['name'],$body);
+ }
+
+ private function tenantTeachers(int $id):never {
+  $this->guard('tenants.read');$f=['q'=>trim((string)($_GET['q']??'')),'page'=>max(1,(int)($_GET['page']??1)),'per_page'=>25];
+  $r=PlatformAdminService::tenantTeachers($id,$f);$t=$r['tenant'];$rows='';
+  foreach($r['items'] as $teacher){
+   $rows.='<tr><td><b>'.$this->e($teacher['name']).'</b><small>Teacher #'.(int)$teacher['id'].'</small></td><td>'.$this->e($teacher['subject']?:'—').'</td><td>'.$this->e($teacher['phone']?:'—').'</td><td>'.(int)$teacher['assigned_batches'].'</td><td>'.(int)$teacher['active_students'].'</td></tr>';
+  }
+  $base='/platform-admin/tenants/'.$id.'/teachers';
+  $body='<div class="pa-back"><a href="/platform-admin/tenants/'.$id.'">← Centre overview</a><span>'.$this->e($t['name']).' · Teachers</span></div>'
+   .$this->pageHeader('TUITION CENTRE · FACULTY','Teacher directory','Registered teachers, contact details, assigned batches and active student counts.')
+   .$this->tenantTabs($id,'teachers')
+   .'<form method="get" class="pa-filter compact" action="'.$base.'">'.$this->field('q','Search teachers',$f['q'],'search','placeholder="Name, subject, phone or ID"').'<div class="pa-filter-actions"><button class="pa-btn primary">Apply</button><a class="pa-btn quiet" href="'.$base.'">Reset</a></div></form>'
+   .'<section class="pa-panel pa-section"><div class="pa-panel-head"><div><h3>Teaching staff</h3><p>'.number_format((int)$r['pagination']['total']).' teachers</p></div></div><div class="pa-table-wrap"><table class="pa-table"><thead><tr><th>Teacher</th><th>Subject</th><th>Phone</th><th>Assigned batches</th><th>Active students</th></tr></thead><tbody>'.$rows.($rows===''?$this->emptyRow(5,'No teachers found for this tuition centre.'):'').'</tbody></table></div>'.$this->pagination($r['pagination'],$base,$f).'</section>';
+  $this->page('Teachers · '.$t['name'],$body);
+ }
+
+ private function tenantFees(int $id):never {
+  $this->guard('tenants.read');$f=['q'=>trim((string)($_GET['q']??'')),'month'=>trim((string)($_GET['month']??'')),'page'=>max(1,(int)($_GET['page']??1)),'per_page'=>25];
+  $r=PlatformAdminService::tenantFees($id,$f);$t=$r['tenant'];$summary=$r['summary'];$rows='';
+  foreach($r['items'] as $payment){
+   $rows.='<tr><td><b>'.$this->e($payment['paid_on']).'</b><small>Payment #'.(int)$payment['id'].'</small></td><td>'.$this->e($payment['student_names']?:$payment['parent_name']).'<small>'.$this->e($payment['parent_name']).' · Family #'.(int)$payment['family_id'].'</small></td><td>'.$this->e($payment['fee_month']).'</td><td><b>'.$this->money($payment['amount']).'</b></td><td>'.$this->e($payment['method']?:'—').'</td><td>'.$this->e($payment['note']?:'—').'</td></tr>';
+  }
+  $base='/platform-admin/tenants/'.$id.'/fees';
+  $body='<div class="pa-back"><a href="/platform-admin/tenants/'.$id.'">← Centre overview</a><span>'.$this->e($t['name']).' · Fees</span></div>'
+   .$this->pageHeader('TUITION CENTRE · FINANCE','Fee payments','Recorded student fee collections and payment history for this tuition centre.')
+   .$this->tenantTabs($id,'fees')
+   .'<div class="pa-stats-grid">'.$this->stat('Total collected',$this->money($summary['total_collected']),'For the selected filters','₹','green').$this->stat('This month',$this->money($summary['this_month_collected']),'Collected from matching records','↗','blue').$this->stat('Payment records',number_format($summary['total_payments']),'Matching fee transactions','▤','violet').'</div>'
+   .'<form method="get" class="pa-filter compact" action="'.$base.'">'.$this->field('q','Search payments',$f['q'],'search','placeholder="Student, parent, phone or payment ID"').$this->field('month','Fee month',$f['month'],'month').'<div class="pa-filter-actions"><button class="pa-btn primary">Apply</button><a class="pa-btn quiet" href="'.$base.'">Reset</a></div></form>'
+   .'<section class="pa-panel pa-section"><div class="pa-panel-head"><div><h3>Payment ledger</h3><p>'.number_format((int)$r['pagination']['total']).' fee payment records</p></div></div><div class="pa-table-wrap"><table class="pa-table"><thead><tr><th>Paid on</th><th>Student / family</th><th>Fee month</th><th>Amount</th><th>Method</th><th>Note</th></tr></thead><tbody>'.$rows.($rows===''?$this->emptyRow(6,'No fee payment records found for this tuition centre and filter.'):'').'</tbody></table></div>'.$this->pagination($r['pagination'],$base,$f).'</section>';
+  $this->page('Fees · '.$t['name'],$body);
+ }
+
+
  private function saveTenant(int $id):never{$this->verifyCsrf();$this->guard('tenants.update');try{PlatformAdminService::updateTenant($id,$_POST,$this->admin);$this->flash('success','Tuition centre updated. Non-active status revokes tenant API sessions.');}catch(\Throwable $e){$this->flash('error',$e->getMessage());}Response::redirect('/platform-admin/tenants/'.$id);}
 
  private function users():never {

@@ -230,8 +230,10 @@ final class PlatformAdminService {
     (SELECT COUNT(*) FROM teachers WHERE tenant_id=?) AS teachers,
     (SELECT COUNT(*) FROM batches WHERE tenant_id=?) AS batches,
     (SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id=? AND status='active') AS active_users,
-    (SELECT COUNT(*) FROM api_tokens WHERE tenant_id=? AND expires_at>UTC_TIMESTAMP()) AS active_api_tokens"
-  );$usage->execute([$tenantId,$tenantId,$tenantId,$tenantId,$tenantId]);
+    (SELECT COUNT(*) FROM api_tokens WHERE tenant_id=? AND expires_at>UTC_TIMESTAMP()) AS active_api_tokens,
+    (SELECT COUNT(*) FROM fee_payments WHERE tenant_id=?) AS fee_payments,
+    (SELECT COALESCE(SUM(amount),0) FROM fee_payments WHERE tenant_id=?) AS fees_collected"
+  );$usage->execute([$tenantId,$tenantId,$tenantId,$tenantId,$tenantId,$tenantId,$tenantId]);
   $events=self::db()->prepare(
    'SELECT id,provider,event_type,provider_event_id,amount,currency,status,processed_at,created_at
     FROM tenant_billing_events WHERE tenant_id=? ORDER BY created_at DESC,id DESC LIMIT 20'
@@ -243,6 +245,252 @@ final class PlatformAdminService {
    'recent_billing_events'=>$events->fetchAll(PDO::FETCH_ASSOC)
   ];
  }
+
+
+ private static function requirePlatformTenant(int $tenantId):array {
+  $q=self::db()->prepare('SELECT id,name,slug,status FROM tenants WHERE id=? LIMIT 1');
+  $q->execute([$tenantId]);$tenant=$q->fetch(PDO::FETCH_ASSOC);
+  if(!$tenant)throw new RuntimeException('Tuition centre not found.');
+  return $tenant;
+ }
+
+ private static function studentDirectorySql():string {
+  return "
+   SELECT
+    c.id AS student_id,f.id AS family_id,c.name AS student_name,
+    COALESCE(NULLIF(c.class_name,''),f.class_name) AS class_name,
+    COALESCE(c.batch_id,f.batch_id) AS batch_id,b.name AS batch_name,
+    f.name AS parent_name,f.guardian_phone,f.monthly_fee,f.due_day,f.joined_on,
+    CASE WHEN f.status='active' AND c.is_active=1 THEN 'active' ELSE 'inactive' END AS status,
+    t.name AS teacher_name,
+    (SELECT COUNT(*) FROM fee_payments fp WHERE fp.tenant_id=f.tenant_id AND fp.student_id=f.id) AS payment_count,
+    (SELECT COALESCE(SUM(fp.amount),0) FROM fee_payments fp WHERE fp.tenant_id=f.tenant_id AND fp.student_id=f.id) AS total_paid
+   FROM student_children c
+   JOIN students f ON f.id=c.family_id AND f.tenant_id=c.tenant_id
+   LEFT JOIN batches b ON b.id=COALESCE(c.batch_id,f.batch_id) AND b.tenant_id=f.tenant_id
+   LEFT JOIN teachers t ON t.id=COALESCE(b.teacher_id,f.teacher_id) AND t.tenant_id=f.tenant_id
+   WHERE c.tenant_id=? AND f.tenant_id=?
+   UNION ALL
+   SELECT
+    f.id AS student_id,f.id AS family_id,f.name AS student_name,f.class_name,
+    f.batch_id,b.name AS batch_name,f.name AS parent_name,f.guardian_phone,
+    f.monthly_fee,f.due_day,f.joined_on,f.status,t.name AS teacher_name,
+    (SELECT COUNT(*) FROM fee_payments fp WHERE fp.tenant_id=f.tenant_id AND fp.student_id=f.id) AS payment_count,
+    (SELECT COALESCE(SUM(fp.amount),0) FROM fee_payments fp WHERE fp.tenant_id=f.tenant_id AND fp.student_id=f.id) AS total_paid
+   FROM students f
+   LEFT JOIN batches b ON b.id=f.batch_id AND b.tenant_id=f.tenant_id
+   LEFT JOIN teachers t ON t.id=COALESCE(b.teacher_id,f.teacher_id) AND t.tenant_id=f.tenant_id
+   WHERE f.tenant_id=?
+    AND NOT EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=f.tenant_id AND c.family_id=f.id)
+  ";
+ }
+
+ public static function tenantStudents(int $tenantId,array $filters):array {
+  $tenant=self::requirePlatformTenant($tenantId);
+  $page=max(1,(int)($filters['page']??1));$perPage=max(1,min(100,(int)($filters['per_page']??25)));
+  $status=trim((string)($filters['status']??'active'));
+  if(!in_array($status,['active','inactive','all'],true))$status='active';
+  $q=trim((string)($filters['q']??''));
+  $where=[];$params=[$tenantId,$tenantId,$tenantId];
+  if($status!=='all'){$where[]='directory.status=?';$params[]=$status;}
+  if($q!==''){
+   $where[]='(directory.student_name LIKE ? OR directory.parent_name LIKE ? OR directory.guardian_phone LIKE ? OR directory.class_name LIKE ? OR directory.batch_name LIKE ? OR directory.teacher_name LIKE ? OR CAST(directory.student_id AS CHAR)=?)';
+   $like='%'.$q.'%';array_push($params,$like,$like,$like,$like,$like,$like,$q);
+  }
+  $whereSql=$where?' WHERE '.implode(' AND ',$where):'';
+  $derived='('.self::studentDirectorySql().') directory';
+  $result=self::paginate(
+   'SELECT directory.* FROM '.$derived.$whereSql.' ORDER BY directory.student_name ASC,directory.student_id ASC',
+   'SELECT COUNT(*) FROM '.$derived.$whereSql,
+   $params,$page,$perPage
+  );
+  return ['tenant'=>$tenant,'filters'=>['q'=>$q,'status'=>$status],'items'=>$result['items'],'pagination'=>$result['pagination']];
+ }
+
+ public static function tenantStudentDetail(int $tenantId,int $studentId):array {
+  $tenant=self::requirePlatformTenant($tenantId);
+  $db=self::db();
+  $q=$db->prepare(
+   "SELECT c.id AS student_id,c.family_id,c.name AS student_name,
+    COALESCE(NULLIF(c.class_name,''),f.class_name) AS class_name,
+    COALESCE(c.batch_id,f.batch_id) AS batch_id,c.is_active AS child_is_active,
+    f.name AS parent_name,f.guardian_phone,f.monthly_fee,f.due_day,f.joined_on,
+    f.status AS family_status,f.teacher_id,b.name AS batch_name,
+    t.name AS teacher_name
+    FROM student_children c
+    JOIN students f ON f.id=c.family_id AND f.tenant_id=c.tenant_id
+    LEFT JOIN batches b ON b.id=COALESCE(c.batch_id,f.batch_id) AND b.tenant_id=f.tenant_id
+    LEFT JOIN teachers t ON t.id=COALESCE(b.teacher_id,f.teacher_id) AND t.tenant_id=f.tenant_id
+    WHERE c.tenant_id=? AND c.id=? LIMIT 1"
+  );
+  $q->execute([$tenantId,$studentId]);$student=$q->fetch(PDO::FETCH_ASSOC);
+  if(!$student){
+   $q=$db->prepare(
+    "SELECT f.id AS student_id,f.id AS family_id,f.name AS student_name,
+     f.class_name,f.batch_id,1 AS child_is_active,f.name AS parent_name,
+     f.guardian_phone,f.monthly_fee,f.due_day,f.joined_on,f.status AS family_status,
+     f.teacher_id,b.name AS batch_name,t.name AS teacher_name
+     FROM students f
+     LEFT JOIN batches b ON b.id=f.batch_id AND b.tenant_id=f.tenant_id
+     LEFT JOIN teachers t ON t.id=COALESCE(b.teacher_id,f.teacher_id) AND t.tenant_id=f.tenant_id
+     WHERE f.tenant_id=? AND f.id=?
+      AND NOT EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=f.tenant_id AND c.family_id=f.id)
+     LIMIT 1"
+   );
+   $q->execute([$tenantId,$studentId]);$student=$q->fetch(PDO::FETCH_ASSOC);
+  }
+  if(!$student)throw new RuntimeException('Student not found in this tuition centre.');
+  $familyId=(int)$student['family_id'];
+  $student['status']=((string)$student['family_status']==='active'&&(int)$student['child_is_active']===1)?'active':'inactive';
+
+  $siblings=$db->prepare(
+   "SELECT c.id AS student_id,c.name AS student_name,
+    COALESCE(NULLIF(c.class_name,''),f.class_name) AS class_name,
+    COALESCE(c.batch_id,f.batch_id) AS batch_id,b.name AS batch_name,
+    c.is_active AS child_is_active,f.status AS family_status
+    FROM student_children c
+    JOIN students f ON f.id=c.family_id AND f.tenant_id=c.tenant_id
+    LEFT JOIN batches b ON b.id=COALESCE(c.batch_id,f.batch_id) AND b.tenant_id=f.tenant_id
+    WHERE c.tenant_id=? AND c.family_id=?
+    ORDER BY c.is_active DESC,c.name ASC"
+  );
+  $siblings->execute([$tenantId,$familyId]);$familyStudents=$siblings->fetchAll(PDO::FETCH_ASSOC);
+  if(!$familyStudents)$familyStudents=[[
+   'student_id'=>(int)$student['student_id'],'student_name'=>$student['student_name'],
+   'class_name'=>$student['class_name'],'batch_id'=>$student['batch_id'],
+   'batch_name'=>$student['batch_name'],'child_is_active'=>1,'family_status'=>$student['family_status']
+  ]];
+  foreach($familyStudents as &$member){
+   $member['status']=((string)$member['family_status']==='active'&&(int)$member['child_is_active']===1)?'active':'inactive';
+  }
+  unset($member);
+
+  $payments=$db->prepare(
+   'SELECT id,amount,fee_month,paid_on,method,note
+    FROM fee_payments WHERE tenant_id=? AND student_id=?
+    ORDER BY fee_month DESC,paid_on DESC,id DESC'
+  );
+  $payments->execute([$tenantId,$familyId]);$paymentHistory=$payments->fetchAll(PDO::FETCH_ASSOC);
+  $adjustments=$db->prepare(
+   'SELECT id,fee_month,adjusted_fee,reason,updated_at
+    FROM fee_adjustments WHERE tenant_id=? AND student_id=?
+    ORDER BY fee_month DESC,id DESC'
+  );
+  $adjustments->execute([$tenantId,$familyId]);$feeAdjustments=$adjustments->fetchAll(PDO::FETCH_ASSOC);
+
+  $totalPaid=0.0;
+  foreach($paymentHistory as $payment)$totalPaid+=(float)$payment['amount'];
+  return [
+   'tenant'=>$tenant,'student'=>$student,'family_students'=>$familyStudents,
+   'fee_history'=>$paymentHistory,'fee_adjustments'=>$feeAdjustments,
+   'fee_summary'=>[
+    'monthly_fee'=>(float)$student['monthly_fee'],
+    'total_paid'=>$totalPaid,
+    'payment_count'=>count($paymentHistory),
+    'active_students'=>count(array_filter($familyStudents,static fn(array $row):bool=>$row['status']==='active')),
+    'total_students'=>count($familyStudents)
+   ]
+  ];
+ }
+
+ public static function tenantBatches(int $tenantId,array $filters=[]):array {
+  $tenant=self::requirePlatformTenant($tenantId);
+  $page=max(1,(int)($filters['page']??1));$perPage=max(1,min(100,(int)($filters['per_page']??25)));
+  $q=trim((string)($filters['q']??''));$where=' WHERE b.tenant_id=?';$params=[$tenantId];
+  if($q!==''){
+   $where.=' AND (b.name LIKE ? OR b.subject LIKE ? OR b.schedule LIKE ? OR t.name LIKE ? OR CAST(b.id AS CHAR)=?)';
+   $like='%'.$q.'%';array_push($params,$like,$like,$like,$like,$q);
+  }
+  $studentCount="(
+   (SELECT COUNT(*) FROM student_children c
+    JOIN students sf ON sf.id=c.family_id AND sf.tenant_id=c.tenant_id
+    WHERE c.tenant_id=b.tenant_id AND COALESCE(c.batch_id,sf.batch_id)=b.id
+      AND c.is_active=1 AND sf.status='active')
+   +
+   (SELECT COUNT(*) FROM students sf
+    WHERE sf.tenant_id=b.tenant_id AND sf.status='active' AND sf.batch_id=b.id
+      AND NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.tenant_id=sf.tenant_id AND cx.family_id=sf.id))
+  )";
+  $select="SELECT b.id,b.name,b.subject,b.schedule,b.teacher_id,t.name AS teacher_name,
+   ".$studentCount." AS active_students
+   FROM batches b LEFT JOIN teachers t ON t.id=b.teacher_id AND t.tenant_id=b.tenant_id";
+  $result=self::paginate(
+   $select.$where.' ORDER BY b.name ASC,b.id ASC',
+   'SELECT COUNT(*) FROM batches b LEFT JOIN teachers t ON t.id=b.teacher_id AND t.tenant_id=b.tenant_id'.$where,
+   $params,$page,$perPage
+  );
+  return ['tenant'=>$tenant,'items'=>$result['items'],'pagination'=>$result['pagination'],'filters'=>['q'=>$q]];
+ }
+
+ public static function tenantTeachers(int $tenantId,array $filters=[]):array {
+  $tenant=self::requirePlatformTenant($tenantId);
+  $page=max(1,(int)($filters['page']??1));$perPage=max(1,min(100,(int)($filters['per_page']??25)));
+  $q=trim((string)($filters['q']??''));$where=' WHERE t.tenant_id=?';$params=[$tenantId];
+  if($q!==''){
+   $where.=' AND (t.name LIKE ? OR t.subject LIKE ? OR t.phone LIKE ? OR CAST(t.id AS CHAR)=?)';
+   $like='%'.$q.'%';array_push($params,$like,$like,$like,$q);
+  }
+  $batchCount='(SELECT COUNT(*) FROM batches bt WHERE bt.tenant_id=t.tenant_id AND bt.teacher_id=t.id)';
+  $studentCount="(
+   (SELECT COUNT(*) FROM student_children c
+    JOIN students sf ON sf.id=c.family_id AND sf.tenant_id=c.tenant_id
+    LEFT JOIN batches sb ON sb.id=COALESCE(c.batch_id,sf.batch_id) AND sb.tenant_id=sf.tenant_id
+    WHERE c.tenant_id=t.tenant_id AND c.is_active=1 AND sf.status='active'
+      AND COALESCE(sb.teacher_id,sf.teacher_id)=t.id)
+   +
+   (SELECT COUNT(*) FROM students sf
+    LEFT JOIN batches sb ON sb.id=sf.batch_id AND sb.tenant_id=sf.tenant_id
+    WHERE sf.tenant_id=t.tenant_id AND sf.status='active'
+      AND COALESCE(sb.teacher_id,sf.teacher_id)=t.id
+      AND NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.tenant_id=sf.tenant_id AND cx.family_id=sf.id))
+  )";
+  $select='SELECT t.id,t.name,t.subject,t.phone,'.$batchCount.' AS assigned_batches,'.$studentCount.' AS active_students FROM teachers t';
+  $result=self::paginate(
+   $select.$where.' ORDER BY t.name ASC,t.id ASC',
+   'SELECT COUNT(*) FROM teachers t'.$where,
+   $params,$page,$perPage
+  );
+  return ['tenant'=>$tenant,'items'=>$result['items'],'pagination'=>$result['pagination'],'filters'=>['q'=>$q]];
+ }
+
+ public static function tenantFees(int $tenantId,array $filters=[]):array {
+  $tenant=self::requirePlatformTenant($tenantId);
+  $page=max(1,(int)($filters['page']??1));$perPage=max(1,min(100,(int)($filters['per_page']??25)));
+  $q=trim((string)($filters['q']??''));$month=trim((string)($filters['month']??''));
+  if($month!==''&&!preg_match('/^\\d{4}-\\d{2}$/',$month))$month='';
+  $where=' WHERE fp.tenant_id=? AND f.tenant_id=?';$params=[$tenantId,$tenantId];
+  if($month!==''){$where.=" AND DATE_FORMAT(fp.fee_month,'%Y-%m')=?";$params[]=$month;}
+  if($q!==''){
+   $where.=' AND (f.name LIKE ? OR f.guardian_phone LIKE ? OR EXISTS(SELECT 1 FROM student_children sx WHERE sx.tenant_id=f.tenant_id AND sx.family_id=f.id AND sx.name LIKE ?) OR CAST(fp.id AS CHAR)=?)';
+   $like='%'.$q.'%';array_push($params,$like,$like,$like,$q);
+  }
+  $from=' FROM fee_payments fp JOIN students f ON f.id=fp.student_id AND f.tenant_id=fp.tenant_id';
+  $select="SELECT fp.id,fp.student_id AS family_id,f.name AS parent_name,f.guardian_phone,
+    (SELECT GROUP_CONCAT(DISTINCT sc.name ORDER BY sc.name SEPARATOR ', ')
+     FROM student_children sc WHERE sc.tenant_id=f.tenant_id AND sc.family_id=f.id) AS student_names,
+    fp.amount,fp.fee_month,fp.paid_on,fp.method,fp.note".$from;
+  $result=self::paginate(
+   $select.$where.' ORDER BY fp.paid_on DESC,fp.id DESC',
+   'SELECT COUNT(*)'.$from.$where,
+   $params,$page,$perPage
+  );
+  $summary=$dbSummary=self::db()->prepare(
+   'SELECT COUNT(*) AS total_payments,COALESCE(SUM(fp.amount),0) AS total_collected,
+    COALESCE(SUM(CASE WHEN fp.paid_on>=DATE_FORMAT(CURRENT_DATE(),"%Y-%m-01") THEN fp.amount ELSE 0 END),0) AS this_month_collected
+    '.$from.$where
+  );
+  $summary->execute($params);$totals=$summary->fetch(PDO::FETCH_ASSOC)?:[];
+  return [
+   'tenant'=>$tenant,'items'=>$result['items'],'pagination'=>$result['pagination'],
+   'filters'=>['q'=>$q,'month'=>$month],
+   'summary'=>[
+    'total_payments'=>(int)($totals['total_payments']??0),
+    'total_collected'=>(float)($totals['total_collected']??0),
+    'this_month_collected'=>(float)($totals['this_month_collected']??0)
+   ]
+  ];
+ }
+
 
  public static function updateTenant(int $tenantId,array $data,array $admin):array {
   $q=self::db()->prepare('SELECT * FROM tenants WHERE id=? LIMIT 1');$q->execute([$tenantId]);$before=$q->fetch(PDO::FETCH_ASSOC);

@@ -85,3 +85,15 @@ Sensitive platform operations and platform-admin sign-in/out activity are record
 The CLI supports \`super_admin\`, \`finance_admin\`, \`operations_admin\`, \`support_admin\` and \`viewer\`. Default permissions are enforced server-side. To create an additional least-privilege platform administrator, run the CLI with \`--role=finance_admin\`, \`--role=operations_admin\`, \`--role=support_admin\` or \`--role=viewer\`.
 
 No public platform-admin registration endpoint exists.
+
+ 
+## Tuition-centre academic and fee inspection
+
+The web Super Admin portal exposes tenant-scoped read-only inspection pages under the tuition-centre profile:
+- `/platform-admin/tenants/{tenant_id}/students` — searchable and paginated student directory; optional `status=active|inactive|all`.
+- `/platform-admin/tenants/{tenant_id}/students/{student_id}` — student profile, parent/family account, siblings, total recorded fee paid and payment history.
+- `/platform-admin/tenants/{tenant_id}/batches` — batch, subject, schedule, assigned teacher and active student count.
+- `/platform-admin/tenants/{tenant_id}/teachers` — teacher directory, subject, phone, assigned batches and active student count.
+- `/platform-admin/tenants/{tenant_id}/fees` — paginated fee ledger; optional `q` and `month=YYYY-MM` filters with collection totals.
+
+All pages require the Super Admin `tenants.read` permission and constrain academic and fee queries by tenant ID. Student fee transactions belong to the family account in the database; student profile payment history therefore shows the full family-account ledger without multiplying payment records for siblings. These screens are read-only and do not alter centre data.
