@@ -253,3 +253,19 @@ Tenant suspension/closure revokes tenant API tokens. Global user deactivation/se
 Full API contracts, permission roles and rollout instructions: [docs/PLATFORM_ADMIN_API.md](docs/PLATFORM_ADMIN_API.md).
 
 This phase provides the backend APIs only. A separate Super Admin browser UI is still required to consume these endpoints.
+
+
+## Platform Super Admin Web Portal
+
+The separate browser portal uses a dedicated PHP session cookie and the platform_admins table. It does not share tenant-owner login credentials or tenant API bearer tokens.
+
+After the Phase 6 platform-admin migration is applied and the first platform administrator is created with the CLI utility, open:
+
+- /platform-admin/login — Super Admin web login
+- /platform-admin — Platform overview dashboard after login
+
+The portal includes global dashboard, tuition-centre management, global users and per-centre memberships, subscription plan catalogue, subscription lifecycle management and audit logs. The session cookie is HTTP-only, SameSite Strict and scoped to the configured application base path. State-changing forms use CSRF tokens. Sensitive actions are recorded in the platform audit log.
+
+The UI is server-rendered PHP and is served by public/index.php; CSS and small navigation JavaScript are in public/assets/platform-admin.css and public/assets/platform-admin.js. No browser bearer token is stored in local storage.
+
+The portal is a management UI for the Phase 6 APIs. A separate all-tenant payment/refund reconciliation module, support ticketing and advanced operations modules are not included in this UI release.

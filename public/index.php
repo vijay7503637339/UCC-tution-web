@@ -5,6 +5,7 @@ require dirname(__DIR__).'/src/bootstrap.php';
 use Ucc\Core\Auth;
 use Ucc\Controllers\ApiController;
 use Ucc\Controllers\PlatformAdminController;
+use Ucc\Controllers\PlatformAdminWebController;
 use Ucc\Controllers\WebController;
 
 header('X-Content-Type-Options: nosniff');
@@ -20,6 +21,9 @@ if($basePath!=='' && ($path===$basePath || str_starts_with($path,$basePath.'/'))
 }
 if(str_starts_with($path,'/api/v1/platform-admin/')){
  (new PlatformAdminController())->handle($method,$path);
+}
+if($path==='/platform-admin'||str_starts_with($path,'/platform-admin/')){
+ (new PlatformAdminWebController())->handle($method,$path);
 }
 if(str_starts_with($path,'/api/')){
  (new ApiController())->handle($method,$path);
