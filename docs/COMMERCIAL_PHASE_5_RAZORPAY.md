@@ -17,9 +17,10 @@ The values are seeded by the Phase 5 SQL migration. Annual pricing and plan quot
 1. Back up the MySQL database.
 2. Confirm Phase 1/2 multi-tenant migration and Phase 4 onboarding migration have been applied.
 3. Import `database/migrations/20261205_003_razorpay_subscriptions.sql` in phpMyAdmin.
-4. Deploy this PHP application.
-5. Enable PHP cURL and HTTPS.
-6. Add the Razorpay credentials to the server-side `.env` file. Never commit real secrets or expose them to Flutter/browser code.
+4. Import `database/migrations/20261215_005_subscription_created_state.sql` in phpMyAdmin. It adds the `created` subscription status required to resume a pending Razorpay Checkout session.
+5. Deploy this PHP application.
+6. Enable PHP cURL and HTTPS.
+7. Add the Razorpay credentials to the server-side `.env` file. Never commit real secrets or expose them to Flutter/browser code.
 
 ```dotenv
 RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxxx
