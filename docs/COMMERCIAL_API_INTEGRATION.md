@@ -10,7 +10,7 @@ Build/run the commercial Flutter client with:
 flutter run --dart-define=UCC_API_BASE_URL=https://your-domain.example/path/
 ```
 
-The base URL must point to the PHP application directory (the API client appends `api/v1/...`). When the define is omitted, the app keeps its legacy Firebase repositories for local/backward-compatible runs.
+The base URL must point to the PHP application directory (the API client appends `api/v1/...`). `UCC_API_BASE_URL` is required at runtime; if omitted or invalid, the commercial Flutter app fails fast rather than selecting a Firebase repository. Firebase is not a runtime fallback for the `commercialize-ucc` branch.
 
 ## Authentication
 
@@ -18,6 +18,8 @@ The base URL must point to the PHP application directory (the API client appends
 - `POST /api/v1/auth/register` creates a tenant owner and a 14-day Pilot trial, then returns a bearer token session.
 - `GET /api/v1/auth/me` validates a restored bearer token.
 - `POST /api/v1/auth/logout` revokes the current bearer token.
+- `GET /api/v1/auth/tenants` lists the authenticated user's active tuition-centre memberships.
+- `POST /api/v1/auth/switch-tenant` issues a token for another centre to which the user belongs and revokes the previous token.
 
 Registration uses the email prefix as the initial user and tuition-centre display name because the existing login screen collects only email and password. The centre name can be updated later through the tenant API.
 
