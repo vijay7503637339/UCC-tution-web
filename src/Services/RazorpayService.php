@@ -77,6 +77,35 @@ final class RazorpayService {
   if(!$plan||$planCode==='pilot')throw new RuntimeException('Selected plan is not available for purchase.');
   $price=$plan[$interval.'_price'];
   if($price===null||(float)$price<=0)throw new RuntimeException('This billing interval is not configured for the selected plan.');
+
+  // Reuse a pending Razorpay subscription so a user can resume Checkout after
+  // closing the app. Active/trial/past-due subscriptions cannot be duplicated.
+  $existing=$db->prepare("SELECT plan_code,billing_interval,status,external_subscription_id FROM tenant_subscriptions WHERE tenant_id=? LIMIT 1");
+  $existing->execute([$tenantId]);$current=$existing->fetch(\PDO::FETCH_ASSOC);
+  if($current && !empty($current['external_subscription_id'])){
+   $currentStatus=(string)$current['status'];
+   if($currentStatus==='created'){
+    if((string)$current['plan_code']!==$planCode||(string)$current['billing_interval']!==$interval){
+     throw new RuntimeException('A subscription checkout is already in progress. Continue the existing plan checkout first.');
+    }
+    $keyId=self::config('RAZORPAY_KEY_ID');
+    $subscriptionId=(string)$current['external_subscription_id'];
+    return [
+     'provider'=>'razorpay','key_id'=>$keyId,'subscription_id'=>$subscriptionId,
+     'plan'=>['code'=>$planCode,'name'=>$plan['name'],'amount'=>(float)$price,'currency'=>'INR','interval'=>$interval],
+     'checkout'=>[
+      'key'=>$keyId,'subscription_id'=>$subscriptionId,'name'=>'UCC Tuition Manager',
+      'description'=>$plan['name'].' plan - '.ucfirst($interval),
+      'prefill'=>['name'=>(string)($user['name']??''),'email'=>(string)($user['email']??'')]
+     ],
+     'message'=>'Resuming the existing Razorpay Checkout session.'
+    ];
+   }
+   if(in_array($currentStatus,['active','trial','past_due'],true)){
+    throw new RuntimeException('This tuition centre already has a subscription in progress. Contact support before changing plans.');
+   }
+  }
+
   $amountPaise=(int)round((float)$price*100);
   $idField=$interval==='monthly'?'razorpay_monthly_plan_id':'razorpay_annual_plan_id';
   $amountField=$interval==='monthly'?'razorpay_monthly_plan_amount':'razorpay_annual_plan_amount';
@@ -96,12 +125,6 @@ final class RazorpayService {
    $planId=(string)($remotePlan['id']??'');
    if($planId==='')throw new RuntimeException('Razorpay did not return a plan ID.');
    $db->prepare("UPDATE tenant_plans SET {$idField}=?,{$amountField}=? WHERE plan_code=?")->execute([$planId,$amountPaise,$planCode]);
-  }
-
-  $existing=$db->prepare("SELECT status,external_subscription_id FROM tenant_subscriptions WHERE tenant_id=? LIMIT 1");
-  $existing->execute([$tenantId]);$current=$existing->fetch(\PDO::FETCH_ASSOC);
-  if($current && !empty($current['external_subscription_id']) && in_array($current['status'],['active','trial','past_due','suspended'],true)){
-   throw new RuntimeException('This tuition centre already has a subscription in progress. Contact support before changing plans.');
   }
 
   $subscription=self::request('POST','/subscriptions',[
@@ -217,7 +240,7 @@ final class RazorpayService {
   $q->execute([TenantContext::id()]);$row=$q->fetch(\PDO::FETCH_ASSOC);
   if(!$row)return null;
   $row['subscription_locked']=!empty($row['external_subscription_id'])
-   &&in_array((string)$row['status'],['created','trial','active','past_due','suspended'],true);
+   &&in_array((string)$row['status'],['created','trial','active','past_due'],true);
   $row['access_locked']=!PlanLimitService::canManageRecords(TenantContext::id());
   unset($row['external_subscription_id']);
   return $row;
@@ -246,7 +269,8 @@ final class RazorpayService {
  private static function mapStatus(string $status):string {
   return match($status){
    'active','authenticated'=>'active',
-   'halted','paused','created'=>'suspended',
+   'created'=>'created',
+   'halted','paused'=>'suspended',
    'cancelled','completed','expired'=>'cancelled',
    'pending'=>'past_due',
    default=>'suspended'
