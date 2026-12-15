@@ -21,6 +21,22 @@ final class RazorpayService {
   return $value;
  }
 
+ private static function hasUnexpiredSubscription(array $row):bool {
+  if(empty($row['external_subscription_id']))return false;
+  $now=time();
+  $period=empty($row['current_period_ends_at'])?null:strtotime((string)$row['current_period_ends_at']);
+  $trial=empty($row['trial_ends_at'])?null:strtotime((string)$row['trial_ends_at']);
+  $grace=empty($row['grace_ends_at'])?null:strtotime((string)$row['grace_ends_at']);
+  return match((string)($row['status']??'')){
+   'created'=>true,
+   'active'=>$period===null||$period>=$now,
+   'trial'=>$trial===null||$trial>=$now,
+   'past_due'=>$grace!==null&&$grace>=$now,
+   'cancelled'=>$period!==null&&$period>=$now,
+   default=>false
+  };
+ }
+
  private static function request(string $method,string $path,?array $payload=null):array {
   $keyId=self::config('RAZORPAY_KEY_ID');
   $secret=self::config('RAZORPAY_KEY_SECRET');
@@ -80,7 +96,7 @@ final class RazorpayService {
 
   // Reuse a pending Razorpay subscription so a user can resume Checkout after
   // closing the app. Active/trial/past-due subscriptions cannot be duplicated.
-  $existing=$db->prepare("SELECT plan_code,billing_interval,status,external_subscription_id FROM tenant_subscriptions WHERE tenant_id=? LIMIT 1");
+  $existing=$db->prepare("SELECT plan_code,billing_interval,status,external_subscription_id,current_period_ends_at,trial_ends_at,grace_ends_at FROM tenant_subscriptions WHERE tenant_id=? LIMIT 1");
   $existing->execute([$tenantId]);$current=$existing->fetch(\PDO::FETCH_ASSOC);
   if($current && !empty($current['external_subscription_id'])){
    $currentStatus=(string)$current['status'];
@@ -101,8 +117,8 @@ final class RazorpayService {
      'message'=>'Resuming the existing Razorpay Checkout session.'
     ];
    }
-   if(in_array($currentStatus,['active','trial','past_due'],true)){
-    throw new RuntimeException('This tuition centre already has a subscription in progress. Contact support before changing plans.');
+   if(self::hasUnexpiredSubscription($current)){
+    throw new RuntimeException('This tuition centre already has a current subscription. New checkout is available after its paid or grace period ends.');
    }
   }
 
@@ -236,11 +252,10 @@ final class RazorpayService {
  }
 
  public static function status():?array {
-  $q=Database::connection()->prepare("SELECT s.plan_code,p.name AS plan_name,s.status,s.billing_interval,s.starts_at,s.current_period_starts_at,s.current_period_ends_at,s.grace_ends_at,s.cancelled_at,s.external_subscription_id FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
+  $q=Database::connection()->prepare("SELECT s.plan_code,p.name AS plan_name,s.status,s.billing_interval,s.starts_at,s.current_period_starts_at,s.current_period_ends_at,s.trial_ends_at,s.grace_ends_at,s.cancelled_at,s.external_subscription_id FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
   $q->execute([TenantContext::id()]);$row=$q->fetch(\PDO::FETCH_ASSOC);
   if(!$row)return null;
-  $row['subscription_locked']=!empty($row['external_subscription_id'])
-   &&in_array((string)$row['status'],['created','trial','active','past_due'],true);
+  $row['subscription_locked']=self::hasUnexpiredSubscription($row);
   $row['access_locked']=!PlanLimitService::canManageRecords(TenantContext::id());
   unset($row['external_subscription_id']);
   return $row;
