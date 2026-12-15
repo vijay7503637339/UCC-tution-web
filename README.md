@@ -118,7 +118,7 @@ This step is optional and separate from normal web operation.
 
 The exporter is read-only. The importer preserves original Firestore document IDs, imports the app's known collections into typed tables, and archives all root and nested documents in firestore_document_archive. Run the importer only after the SQL schema is installed. It is repeatable for the same snapshot; take a fresh backup before re-importing into a database that already has test edits.
 
-**Important:** a JSONL export is a point-in-time snapshot, not a live mirror. New Firebase changes made after export are not copied to MySQL. Do not delete or disable Firebase.
+**Important:** a JSONL export is a point-in-time snapshot, not a live mirror. New source changes made after export are not copied to MySQL. Retain the source Firebase project and a final read-only export only for migration reconciliation/rollback until sign-off. The commercial Flutter runtime on `TutionApp:commercialize-ucc` does not read or write Firebase.
 
 ## REST API
 
@@ -190,7 +190,8 @@ New admissions and staff invitations enforce configured plan status and max_stud
 - Use strong admin passwords and HTTPS.
 - Restrict MySQL remote access to a single trusted IP or use an SSH tunnel.
 - Keep APP_DEBUG=false in production.
-- Keep Firebase and the original Flutter application untouched until a later, separately tested cutover.
+- Retain the original Firebase project/service-account only for the approved migration and rollback window; never commit credentials or exports.
+- Keep Flutter `main` untouched. Deploy the PHP-only commercial client from `TutionApp:commercialize-ucc` only after `UCC_API_BASE_URL`, required MySQL migrations, backups and reconciliation are ready.
 
 
 ## Commercial Phase 5 — Razorpay subscription billing
