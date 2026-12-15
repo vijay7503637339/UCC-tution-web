@@ -68,11 +68,16 @@ The selected `month` controls the fee expectation/collection report. The week an
 ## Billing API contract
 
 - `GET /api/v1/tenant/plans` returns configured plan prices, limits and feature flags.
-- `GET /api/v1/tenant/billing/status` returns the current plan/status and the boolean `subscription_locked`. The provider's subscription ID is never exposed to Flutter.
+- `GET /api/v1/tenant/billing/status` returns the current plan/status, `subscription_locked` and `access_locked`. The provider's subscription ID is never exposed to Flutter.
 - `POST /api/v1/tenant/billing/subscriptions` creates a Razorpay subscription for `plan_code` and `interval` (`monthly` or `annual`) and returns the native Checkout options.
 - `POST /api/v1/tenant/billing/verify` accepts `razorpay_subscription_id`, `razorpay_payment_id` and `razorpay_signature`. PHP validates the HMAC signature and fetches the authoritative Razorpay subscription status before activating the paid plan.
 - `POST /api/v1/webhooks/razorpay` receives signed provider lifecycle events.
 
-Only tenant members with `tenant.update` may create and verify a subscription. The Flutter client hides Billing for members without `tenant.read`, and disables purchase while `subscription_locked` is true to prevent duplicate subscriptions.
+Only tenant members with `tenant.update` may create and verify a subscription. The Flutter client hides Billing for members without `tenant.read`, and disables duplicate purchase while `subscription_locked` is true. A `created` pending checkout can be resumed with the same plan/interval and existing Razorpay subscription ID.
 
 The currently seeded annual prices remain unconfigured (null) until the plan/pricing policy is approved. The mobile Checkout screen disables an interval when the API reports no positive price. Razorpay Checkout is native Android/iOS; a Flutter web build remains view-only.
+
+## Subscription entitlement enforcement
+
+The PHP API blocks business-resource saves/deletes and tenant app-setting writes when the current tenant subscription is expired, suspended or outside the permitted trial/paid/grace period. Existing reads and billing/renewal endpoints remain available. The billing status response's `access_locked` flag lets the Flutter client switch to a read-only explanation; PHP remains authoritative.
+
