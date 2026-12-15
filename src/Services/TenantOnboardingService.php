@@ -20,7 +20,7 @@ final class TenantOnboardingService {
   $email=strtolower(trim($email));
   if($ownerName===''||mb_strlen($ownerName)>120)throw new RuntimeException('A valid owner name is required');
   if($tenantName===''||mb_strlen($tenantName)>160)throw new RuntimeException('A valid tuition centre name is required');
-  $digits=preg_replace('/\\D/','',$mobileNumber)??'';
+  $digits=preg_replace('/\D/','',$mobileNumber)??'';
   if(strlen($digits)<10||strlen($digits)>15)throw new RuntimeException('A valid mobile number is required');
   if(!filter_var($email,FILTER_VALIDATE_EMAIL))throw new RuntimeException('A valid email address is required');
   if(strlen($password)<8)throw new RuntimeException('Password must contain at least 8 characters');
@@ -43,7 +43,7 @@ final class TenantOnboardingService {
       ->execute([$tenantId]);
    $db->commit();
    return ['user_id'=>$userId,'tenant_id'=>$tenantId,'tenant_name'=>$tenantName,'trial_days'=>30];
-  } catch(\\Throwable $e) {
+  } catch(\Throwable $e) {
    if($db->inTransaction())$db->rollBack();
    throw $e;
   }
