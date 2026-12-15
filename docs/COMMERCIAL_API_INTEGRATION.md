@@ -81,3 +81,9 @@ The currently seeded annual prices remain unconfigured (null) until the plan/pri
 
 The PHP API blocks business-resource saves/deletes and tenant app-setting writes when the current tenant subscription is expired, suspended or outside the permitted trial/paid/grace period. Existing reads and billing/renewal endpoints remain available. The billing status response's `access_locked` flag lets the Flutter client switch to a read-only explanation; PHP remains authoritative.
 
+## Tenant team and invitation flow
+
+The commercial Flutter Team screen lists members and pending invitations using `GET /api/v1/tenant/members` and `GET /api/v1/tenant/invitations`. Owner/admin roles with `members.invite` can create and revoke pending invitations. New invitees can use the login page's invitation form; the client calls `POST /api/v1/auth/invitations/accept`, then obtains a bearer session scoped to the invited tenant.
+
+The API also supports an existing signed-in account accepting an invitation through `POST /api/v1/tenant/invitations/accept`; a dedicated client UI for that existing-account flow, and tenant-owner edit/remove controls for active memberships, are not included yet. The Platform Super Admin membership controls remain separate.
+
