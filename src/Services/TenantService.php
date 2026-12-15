@@ -77,6 +77,7 @@ final class TenantService {
  }
 
  public static function saveAppSetting(string $key,array $value,int $userId):array {
+  PlanLimitService::assertCanManageRecords(TenantContext::id());
   if(!in_array($key,['reminders','expenseCategories'],true))throw new RuntimeException('Unsupported application setting');
   $json=json_encode($value,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
   if($json===false)throw new RuntimeException('Application setting could not be encoded');
