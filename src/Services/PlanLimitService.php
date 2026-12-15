@@ -41,12 +41,18 @@ final class PlanLimitService {
   }
  }
 
+ private static function utcTimestamp(mixed $value):?int {
+  if($value===null||$value==='')return null;
+  try{return (new \\DateTimeImmutable((string)$value,new \\DateTimeZone('UTC')))->getTimestamp();}
+  catch(\\Throwable){return null;}
+ }
+
  public static function assertSubscriptionCanProvision(array $sub):void {
   $now=time();
   $status=(string)($sub['status']??'');
-  $period=$sub['current_period_ends_at']?strtotime((string)$sub['current_period_ends_at']):null;
-  $trial=$sub['trial_ends_at']?strtotime((string)$sub['trial_ends_at']):null;
-  $grace=$sub['grace_ends_at']?strtotime((string)$sub['grace_ends_at']):null;
+  $period=self::utcTimestamp($sub['current_period_ends_at']??null);
+  $trial=self::utcTimestamp($sub['trial_ends_at']??null);
+  $grace=self::utcTimestamp($sub['grace_ends_at']??null);
 
   if(in_array($status,['expired','suspended'],true))throw new RuntimeException('Subscription is not active. Renew the plan to continue.');
   if($status==='cancelled'&&($period===null||$period<$now))throw new RuntimeException('Subscription has ended. Renew the plan to continue.');
