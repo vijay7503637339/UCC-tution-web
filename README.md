@@ -4,11 +4,10 @@ Independent PHP + MySQL web administration panel and REST API for Unique Coachin
 
 ## Important separation
 
-- The existing Flutter app in repository **vijay7503637339/TutionApp** is not modified by this repository.
-- Its Firebase / Firestore connection remains active.
-- This web project uses its own MySQL database and its own admin accounts.
-- The Firestore importer is an operator-triggered, one-time snapshot tool. There is no live sync, dual write, or automatic update from the Flutter app.
-- Only after the web panel and API are tested should a separate Flutter integration project use these APIs.
+- The Flutter production/source branch **main** remains separate from the commercial client branch.
+- The commercial Flutter client lives in **vijay7503637339/TutionApp**, branch **commercialize-ucc**. That branch is being migrated to PHP/MySQL as its single runtime data source and requires `UCC_API_BASE_URL`; it does not use a Firebase runtime fallback.
+- This repository provides the shared PHP/MySQL REST API and web administration panel.
+- The Firestore importer is an optional, operator-triggered, one-time snapshot migration utility only. It is not a live sync, dual write, or runtime dependency.
 
 ## Included modules
 
