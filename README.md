@@ -226,8 +226,9 @@ Important: the backend routes and verification/webhook handling are implemented,
 
 A separate Platform Super Admin authentication boundary and global management API is available for the UCC SaaS owner. It is independent of tenant-owner login and does not use tenant membership tokens.
 
-**Apply the migration after commercial Phase 1/2, Phase 4 and Phase 5 migrations:**
+**Apply the migrations after commercial Phase 1/2, Phase 4 and Phase 5 migrations:**
 
+- \`database/migrations/20261215_005_subscription_created_state.sql\` (if not already applied; enables pending checkout state).
 - \`database/migrations/20261210_004_platform_admin.sql\`
 
 Then create the first platform Super Admin using a trusted cPanel Terminal / SSH session from the project root:
