@@ -196,7 +196,7 @@ New admissions and staff invitations enforce configured plan status and max_stud
 
 ## Commercial Phase 5 — Razorpay subscription billing
 
-The PHP API now includes the initial Razorpay Subscriptions backend. Apply the additive migration [20261205_003_razorpay_subscriptions.sql](database/migrations/20261205_003_razorpay_subscriptions.sql) **after Phase 1/2 and Phase 4 migrations**. For a new database, import `database/schema.sql` first, then apply this Phase 5 migration. Back up the database before migration.
+The PHP API includes the Razorpay Subscriptions backend. Apply [20261205_003_razorpay_subscriptions.sql](database/migrations/20261205_003_razorpay_subscriptions.sql) after Phase 1/2 and Phase 4 migrations, then apply [20261215_005_subscription_created_state.sql](database/migrations/20261215_005_subscription_created_state.sql) to add the pending `created` checkout state to existing databases. For a new database, import `database/schema.sql` (which already includes this state) and then apply the separate Platform Super Admin migration if that portal is required. Back up the database before migrations.
 
 Initial monthly prices are Basic ₹299, Standard ₹599 and Premium ₹999. Annual prices and student/staff quotas remain unconfigured until approved; the API will reject an annual checkout until an annual price is set. Quotas remain nullable/configurable rather than being guessed.
 
