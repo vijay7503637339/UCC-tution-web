@@ -23,8 +23,8 @@ final class RazorpayService {
 
  private static function utcTimestamp(mixed $value):?int {
   if($value===null||$value==='')return null;
-  try{return (new \\DateTimeImmutable((string)$value,new \\DateTimeZone('UTC')))->getTimestamp();}
-  catch(\\Throwable){return null;}
+  try{return (new \DateTimeImmutable((string)$value,new \DateTimeZone('UTC')))->getTimestamp();}
+  catch(\Throwable){return null;}
  }
 
  private static function hasUnexpiredSubscription(array $row):bool {
