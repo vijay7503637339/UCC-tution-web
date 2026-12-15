@@ -217,6 +217,7 @@ final class TuitionService {
   Database::connection()->prepare('INSERT INTO '.$table.' ('.$colSql.') VALUES ('.$marks.') ON DUPLICATE KEY UPDATE '.$set)->execute(array_values($values));
  }
  public static function save(string $key,array $data,string|int|null $requestedId=null):int|string {
+  PlanLimitService::assertCanManageRecords(TenantContext::id());
   if($key==='attendance')return self::saveAttendance($data,$requestedId);
   $meta=self::meta($key);$table=$meta['table'];$tenantId=TenantContext::id();
   $id=$requestedId!==null?(int)$requestedId:(int)($data['id']??self::nextId($table));
@@ -279,6 +280,7 @@ final class TuitionService {
  private static function childIdExists(int $id):bool{$q=Database::connection()->prepare('SELECT 1 FROM student_children WHERE id=?');$q->execute([$id]);return(bool)$q->fetchColumn();}
  private static function nextChildId():int{return IdSequence::next('student_children');}
  public static function delete(string $key,string|int $id):void {
+  PlanLimitService::assertCanManageRecords(TenantContext::id());
   if($key==='attendance'){Database::connection()->prepare('DELETE FROM attendance_sessions WHERE tenant_id=? AND id=?')->execute([TenantContext::id(),(string)$id]);return;}
   $m=self::meta($key);
   if($key==='students'){$q=Database::connection()->prepare('SELECT COUNT(*) FROM fee_payments WHERE tenant_id=? AND student_id=?');$q->execute([TenantContext::id(),$id]);if((int)$q->fetchColumn()>0){Database::connection()->prepare("UPDATE students SET status='inactive' WHERE tenant_id=? AND id=?")->execute([TenantContext::id(),$id]);return;}}
