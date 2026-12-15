@@ -11,9 +11,8 @@ final class PlanLimitService {
   $tenantId??=TenantContext::id();
   $q=Database::connection()->prepare('SELECT status,current_period_ends_at,trial_ends_at,grace_ends_at FROM tenant_subscriptions WHERE tenant_id=? LIMIT 1');
   $q->execute([$tenantId]);$sub=$q->fetch(\PDO::FETCH_ASSOC);
-  // A missing subscription row is retained for legacy/migrating tenants.
-  // Once a subscription exists, every business-data write must respect it.
-  if($sub)self::assertSubscriptionCanProvision($sub);
+  if(!$sub)throw new RuntimeException('This tuition centre has no subscription record. Contact support to restore account access.');
+  self::assertSubscriptionCanProvision($sub);
  }
 
  public static function canManageRecords(?int $tenantId=null):bool {
@@ -27,9 +26,10 @@ final class PlanLimitService {
 
  public static function assertCanCreateStudent(?int $tenantId=null):void {
   $tenantId??=TenantContext::id();
+  self::assertCanManageRecords($tenantId);
   $q=Database::connection()->prepare("SELECT p.max_students,s.status,s.current_period_ends_at,s.trial_ends_at,s.grace_ends_at FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
   $q->execute([$tenantId]);$sub=$q->fetch(\PDO::FETCH_ASSOC);
-  if(!$sub)return;
+  if(!$sub)throw new RuntimeException('This tuition centre has no subscription plan configured.');
   self::assertSubscriptionCanProvision($sub);
   if($sub['max_students']!==null){
    $c=Database::connection()->prepare("SELECT
