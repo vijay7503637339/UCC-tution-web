@@ -21,8 +21,11 @@ final class ApiController {
   }
   if($method==='POST'&&$path==='/api/v1/auth/register'){
    $body=Request::json();
+   $ownerName=(string)($body['owner_name']??'');
+   $tenantName=(string)($body['tuition_centre_name']??'');
+   $mobileNumber=(string)($body['mobile_number']??'');
    $email=(string)($body['email']??'');$password=(string)($body['password']??'');
-   $created=TenantOnboardingService::registerOwner($email,$password);
+   $created=TenantOnboardingService::registerOwner($ownerName,$tenantName,$mobileNumber,$email,$password);
    if(!Auth::loginToken($email,$password,(int)$created['tenant_id'])){
     Response::json(['ok'=>false,'error'=>['code'=>'REGISTRATION_FAILED','message'=>'Account was created but an API session could not be started']],500);
    }
