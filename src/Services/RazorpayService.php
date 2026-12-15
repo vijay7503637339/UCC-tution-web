@@ -21,12 +21,18 @@ final class RazorpayService {
   return $value;
  }
 
+ private static function utcTimestamp(mixed $value):?int {
+  if($value===null||$value==='')return null;
+  try{return (new \\DateTimeImmutable((string)$value,new \\DateTimeZone('UTC')))->getTimestamp();}
+  catch(\\Throwable){return null;}
+ }
+
  private static function hasUnexpiredSubscription(array $row):bool {
   if(empty($row['external_subscription_id']))return false;
   $now=time();
-  $period=empty($row['current_period_ends_at'])?null:strtotime((string)$row['current_period_ends_at']);
-  $trial=empty($row['trial_ends_at'])?null:strtotime((string)$row['trial_ends_at']);
-  $grace=empty($row['grace_ends_at'])?null:strtotime((string)$row['grace_ends_at']);
+  $period=self::utcTimestamp($row['current_period_ends_at']??null);
+  $trial=self::utcTimestamp($row['trial_ends_at']??null);
+  $grace=self::utcTimestamp($row['grace_ends_at']??null);
   return match((string)($row['status']??'')){
    'created'=>true,
    'active'=>$period===null||$period>=$now,
