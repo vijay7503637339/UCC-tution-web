@@ -117,9 +117,10 @@ final class TenantOnboardingService {
 
  private static function assertStaffCapacity(?int $tenantId=null):void {
   $tenantId??=TenantContext::id();
+  PlanLimitService::assertCanManageRecords($tenantId);
   $q=Database::connection()->prepare("SELECT p.max_staff,s.status,s.current_period_ends_at,s.trial_ends_at,s.grace_ends_at FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
   $q->execute([$tenantId]);$sub=$q->fetch(\PDO::FETCH_ASSOC);
-  if(!$sub)return;
+  if(!$sub)throw new RuntimeException('This tuition centre has no subscription plan configured.');
   PlanLimitService::assertSubscriptionCanProvision($sub);
   if($sub['max_staff']!==null){
    $c=Database::connection()->prepare("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id=? AND status='active' AND role<>'owner'");
