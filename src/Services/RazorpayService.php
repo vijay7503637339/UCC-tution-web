@@ -218,6 +218,7 @@ final class RazorpayService {
   if(!$row)return null;
   $row['subscription_locked']=!empty($row['external_subscription_id'])
    &&in_array((string)$row['status'],['created','trial','active','past_due','suspended'],true);
+  $row['access_locked']=!PlanLimitService::canManageRecords(TenantContext::id());
   unset($row['external_subscription_id']);
   return $row;
  }
