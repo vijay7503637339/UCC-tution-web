@@ -15,7 +15,7 @@ The base URL must point to the PHP application directory (the API client appends
 ## Authentication
 
 - `POST /api/v1/auth/login` accepts `email` and `password`, and returns the bearer token session envelope.
-- `POST /api/v1/auth/register` creates a tenant owner and a 14-day Pilot trial, then returns a bearer token session.
+- `POST /api/v1/auth/register` accepts `owner_name`, `tuition_centre_name`, `mobile_number`, `email` and `password`; it creates the owner account, tuition centre, owner membership and a 30-day Pilot trial in one database transaction, then returns a bearer token session. Successful registration signs the owner in immediately so Flutter routes to the dashboard.
 - `GET /api/v1/auth/me` validates a restored bearer token.
 - `POST /api/v1/auth/logout` revokes the current bearer token.
 - `GET /api/v1/auth/tenants` lists the authenticated user's active tuition-centre memberships.
