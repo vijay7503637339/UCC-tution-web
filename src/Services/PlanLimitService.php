@@ -43,8 +43,8 @@ final class PlanLimitService {
 
  private static function utcTimestamp(mixed $value):?int {
   if($value===null||$value==='')return null;
-  try{return (new \\DateTimeImmutable((string)$value,new \\DateTimeZone('UTC')))->getTimestamp();}
-  catch(\\Throwable){return null;}
+  try{return (new \DateTimeImmutable((string)$value,new \DateTimeZone('UTC')))->getTimestamp();}
+  catch(\Throwable){return null;}
  }
 
  public static function assertSubscriptionCanProvision(array $sub):void {
