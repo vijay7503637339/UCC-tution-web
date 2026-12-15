@@ -17,7 +17,7 @@ Flutter API base URL:
 flutter run --dart-define=UCC_API_BASE_URL=https://YOUR-DOMAIN/
 \`\`\`
 
-**Migration status must be understood accurately:** the current Flutter runtime still starts Firebase Auth and Firestore. Existing model factories and repository/ViewModel contracts are Firestore-specific, and the existing login/register UI expects Firebase User/authStateChanges. The REST transport and secure session layer are committed, but the domain model adapters, full REST TuitionRepository, PHP auth UI wiring, feature-by-feature regression tests and Firebase removal are not yet complete. Keep Firebase enabled until those steps pass; do not call this a completed cutover.
+**Current commercial branch status (source-code changes):** `TutionApp:commercialize-ucc` now requires `UCC_API_BASE_URL`, uses the PHP bearer-token auth and REST tuition repository, stores tenant settings through PHP, and has no Firebase Auth/Firestore runtime fallback. Firestore model serializers and Firebase dependencies/configuration were removed from that branch. The Flutter `main` branch was not changed. Tenant selection/switching, fail-closed role permissions, per-resource read gating, and attendance update requests are integrated in the commercial branch. No Flutter build or functional/API tests are claimed as part of this code-only delivery.
 
 ## Phase 4 — Tenant onboarding and plan enforcement
 
