@@ -41,6 +41,9 @@ final class Auth {
   $user['tenant_id']=(int)$membership['tenant_id'];
   $user['membership_id']=(int)$membership['membership_id'];
   $user['membership_role']=(string)$membership['role'];
+  // Expose the effective membership overrides to PHP API clients. The
+  // TenantAuthorizer remains authoritative for every protected endpoint.
+  $user['permissions']=$permissions;
   $user['tenant']=[
    'id'=>(int)$membership['tenant_id'],'name'=>$membership['tenant_name'],
    'slug'=>$membership['tenant_slug'],'timezone'=>$membership['timezone'],
@@ -99,7 +102,11 @@ final class Auth {
    'token'=>$token,'token_type'=>'Bearer','expires_at'=>$expires,
    'user'=>['id'=>(int)$user['id'],'name'=>$user['name'],'email'=>$user['email']],
    'tenant'=>$user['tenant'],
-   'membership'=>['id'=>(int)$membership['membership_id'],'role'=>$membership['role']]
+   'membership'=>[
+    'id'=>(int)$membership['membership_id'],
+    'role'=>$membership['role'],
+    'permissions'=>$membership['permissions']??null
+   ]
   ];
  }
 
