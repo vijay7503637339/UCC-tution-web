@@ -7,6 +7,24 @@ use Ucc\Core\Database;
 use Ucc\Core\TenantContext;
 
 final class PlanLimitService {
+ public static function assertCanManageRecords(?int $tenantId=null):void {
+  $tenantId??=TenantContext::id();
+  $q=Database::connection()->prepare('SELECT status,current_period_ends_at,trial_ends_at,grace_ends_at FROM tenant_subscriptions WHERE tenant_id=? LIMIT 1');
+  $q->execute([$tenantId]);$sub=$q->fetch(\\PDO::FETCH_ASSOC);
+  // A missing subscription row is retained for legacy/migrating tenants.
+  // Once a subscription exists, every business-data write must respect it.
+  if($sub)self::assertSubscriptionCanProvision($sub);
+ }
+
+ public static function canManageRecords(?int $tenantId=null):bool {
+  try {
+   self::assertCanManageRecords($tenantId);
+   return true;
+  }catch(RuntimeException){
+   return false;
+  }
+ }
+
  public static function assertCanCreateStudent(?int $tenantId=null):void {
   $tenantId??=TenantContext::id();
   $q=Database::connection()->prepare("SELECT p.max_students,s.status,s.current_period_ends_at,s.trial_ends_at,s.grace_ends_at FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
