@@ -113,10 +113,23 @@ Failed payment produces a 3-day grace period. A halted/paused subscription is su
 - Local plan prices are INR and converted to paise for the Razorpay Plans API.
 - The initial configured price values do not include an explicit GST/invoice policy. Confirm tax display and invoicing obligations before production.
 - No API credentials were available during implementation; no real Razorpay request or charge has been made.
-- Payment checkout endpoints and webhooks are implemented, but there is not yet a complete plan-selection/checkout page in the PHP web UI or Flutter screen. The API can be integrated by those clients next.
+- The Flutter commercial branch `TutionApp:commercialize-ucc` includes the native Android/iOS Billing screen. It lists plans, starts checkout, verifies the callback server-side and displays subscription status. The PHP administration web UI does not include a native customer checkout flow.
 - Customer self-service cancellation, plan upgrades/downgrades/proration, refunds, GST invoices, payment reconciliation dashboard and notification emails are not implemented.
 - Student/staff limits remain NULL until the plan policy is approved. Set `tenant_plans.max_students` and `max_staff` through a controlled admin operation after deciding the quotas.
-- Do not disable Firebase in the existing Flutter app as part of this payment step. The Firebase-to-PHP data/auth cutover remains a separate phase.
+- The commercial Flutter runtime has already been switched to PHP/MySQL and has no Firebase Auth/Firestore package or fallback. The original Flutter `main` branch is deliberately unchanged. The optional Firestore snapshot importer remains an operator-run migration/rollback tool, not a client runtime dependency.
+
+
+## Current subscription access enforcement
+
+The PHP backend now checks the authenticated tenant's subscription before every business-resource save/delete handled by `TuitionService` (students/families, batches, teachers, fees, fee adjustments, enquiries, expenses, action logs and attendance). Tenant app-setting writes are also blocked when the subscription cannot provision/manage records. Existing record reads and billing/renewal endpoints remain available so an owner can inspect data and renew.
+
+`GET /api/v1/tenant/billing/status` returns:
+- `subscription_locked` — a current or pending provider subscription prevents a duplicate checkout.
+- `access_locked` — the tenant is read-only because its trial/paid/grace entitlement is expired or its subscription is suspended.
+
+The Flutter client uses `access_locked` to explain the read-only state and hide/block business write actions. PHP is authoritative; client-side controls are only UX. The backend evaluates trial, paid-period and grace timestamps in UTC. A pending `created` checkout can be resumed using its existing Razorpay subscription ID; a halted/suspended or expired subscription can enter a new renewal checkout when the previous paid/grace entitlement has ended.
+
+Plan `feature_flags` and student/staff quotas are configurable in MySQL, but a product-approved Basic/Standard/Premium feature-entitlement matrix and final quota values are still required. No module entitlements or limits are invented by the code.
 
 ## Validation checklist
 
