@@ -183,7 +183,7 @@ CREATE TABLE IF NOT EXISTS tenant_subscriptions (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
  tenant_id BIGINT UNSIGNED NOT NULL,
  plan_code VARCHAR(40) NOT NULL DEFAULT 'pilot',
- status ENUM('trial','active','past_due','suspended','cancelled','expired') NOT NULL DEFAULT 'trial',
+ status ENUM('trial','created','active','past_due','suspended','cancelled','expired') NOT NULL DEFAULT 'trial',
  billing_interval ENUM('monthly','annual','custom') NOT NULL DEFAULT 'custom',
  starts_at DATETIME NULL,
  trial_ends_at DATETIME NULL,
