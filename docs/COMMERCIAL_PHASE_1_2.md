@@ -16,7 +16,7 @@
 - Added tenant details, subscription and member endpoints.
 - Added the missing fee-adjustments resource and Attendance list, detail, create, update and delete API routes.
 - Added a MySQL-backed sequence allocator that serializes ID allocation per resource and re-checks existing IDs. This accommodates legacy/imported IDs and avoids relying only on MAX(id)+1.
-- Existing Flutter screens have not been rewritten or connected yet. The API is the backend foundation for the next Flutter integration phase.
+- At the time Phase 1/2 was delivered, the existing Flutter screens had not yet been connected. The subsequent commercial client integration is tracked separately in `TutionApp:commercialize-ucc`; the Flutter `main` branch is intentionally kept separate.
 
 ## Phase 2 — Multi-tenant foundation
 
@@ -139,8 +139,8 @@ All protected API routes require Authorization: Bearer <token>. All resource que
 
 ## Important limitations / next phase
 
-- Existing Flutter remains Firebase-backed. This repository does not yet complete the Flutter migration or remove Firebase packages/configuration.
-- The current web login selects the user's default tenant membership. API clients can list and switch memberships. A tenant-switcher UI can be built in a later frontend phase.
-- Subscription and plan records are metadata/foundation only; payment gateway integration, automated billing, invoices, grace periods and enforcement of student/staff plan limits are not included in these two phases.
+- The commercial Flutter branch is now being migrated separately to PHP-only runtime operation; the original Flutter `main` branch is not part of that change.
+- API clients can list and switch tenant memberships. The commercial Flutter branch now includes a tenant-switch action; effective permission overrides are returned from `/auth/me` for matching client-side navigation.
+- Phase 1/2 originally added subscription metadata and plan tables. Razorpay checkout/webhook integration and plan provisioning enforcement were delivered in later phases; advanced self-service plan changes and invoicing remain separate work.
 - Role permissions are implemented as a backend policy baseline; detailed per-screen/per-action business policies may be refined before opening access to external centres.
-- Firestore export/import remains a point-in-time snapshot workflow, not live sync. Do not disable Firebase until a verified import, totals reconciliation, cutover and rollback plan are complete.
+- Firestore export/import remains a point-in-time snapshot workflow, not live sync. Retain the source project and a final export for rollback/reconciliation; the commercial Flutter runtime must not read or write Firestore.
