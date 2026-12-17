@@ -10,6 +10,7 @@ use Ucc\Services\AnalyticsService;
 use Ucc\Services\TuitionService;
 use Ucc\Services\TenantOnboardingService;
 use Ucc\Services\RazorpayService;
+use Ucc\Services\DashboardCache;
 
 $signatureSecret='ci-razorpay-test-secret';
 $subscriptionId='sub_ci_test_123';
@@ -40,6 +41,8 @@ try {
  $migrationCheck=$db->prepare('SELECT COUNT(*) FROM schema_migrations WHERE version=?');
  $migrationCheck->execute(['20261205_001_commercial_multitenancy']);
  if((int)$migrationCheck->fetchColumn()!==1)throw new RuntimeException('Commercial migration completion marker missing');
+ $migrationCheck->execute(['20261217_001_api_performance']);
+ if((int)$migrationCheck->fetchColumn()!==1)throw new RuntimeException('API performance migration completion marker missing');
  TenantContext::set(1,1,'owner');
  TuitionService::save('teachers',['name'=>'CI Teacher','subject'=>'Maths','phone'=>'9999999999'],$teacherId);
  TuitionService::save('batches',['name'=>'CI Batch','subject'=>'Maths','schedule'=>'Mon-Fri','teacher_id'=>$teacherId],$batchId);
@@ -53,6 +56,30 @@ try {
   'children'=>[['id'=>$childId,'name'=>'CI Child','class_name'=>'Class 8','batch_id'=>$batchId,'is_active'=>1]]
  ],$studentId);
  TuitionService::save('fees',['student_id'=>$studentId,'amount'=>500,'fee_month'=>date('Y-m-01'),'paid_on'=>date('Y-m-d H:i:s'),'method'=>'UPI','note'=>'CI payment'],$feeId);
+ $atomicFee=TuitionService::collectFee([
+  'student_id'=>$studentId,
+  'amount'=>125,
+  'fee_month'=>date('Y-m-01',strtotime('-1 month')),
+  'paid_on'=>date('Y-m-d H:i:s'),
+  'method'=>'UPI',
+  'note'=>'CI atomic fee'
+ ]);
+ $atomicId=(int)($atomicFee['payment']['id']??0);
+ $atomicLogId=(int)($atomicFee['activity_log']['id']??0);
+ if($atomicId<=0||$atomicLogId<=0)throw new RuntimeException('Atomic fee transaction did not return IDs');
+ $studentAfterAtomic=TuitionService::find('students',$studentId);
+ $atomicLastDate=$atomicFee['students_last_payment'][$studentId]??null;
+ if(($studentAfterAtomic['last_payment_date']??null)!==$atomicLastDate)throw new RuntimeException('Atomic fee transaction did not update last_payment_date');
+ $atomicLog=TuitionService::find('action-logs',$atomicLogId);
+ if(!$atomicLog||($atomicLog['type']??'')!=='Fee')throw new RuntimeException('Atomic fee transaction did not create a Fee action log');
+
+ $cacheLoads=0;
+ $cacheOne=DashboardCache::remember(date('Y-m'),[],static function()use(&$cacheLoads):array{$cacheLoads++;return ['generation'=>$cacheLoads];});
+ $cacheTwo=DashboardCache::remember(date('Y-m'),[],static function()use(&$cacheLoads):array{$cacheLoads++;return ['generation'=>$cacheLoads];});
+ if($cacheLoads!==1||$cacheOne!==$cacheTwo)throw new RuntimeException('Dashboard cache did not return the cached response');
+ DashboardCache::invalidate(1);
+ DashboardCache::remember(date('Y-m'),[],static function()use(&$cacheLoads):array{$cacheLoads++;return ['generation'=>$cacheLoads];});
+ if($cacheLoads!==2)throw new RuntimeException('Dashboard cache invalidation did not evict tenant data');
  TuitionService::save('fee-adjustments',[
   'student_id'=>$studentId,'fee_month'=>date('Y-m-01'),'adjusted_fee'=>1000,'reason'=>'CI monthly adjustment'
  ],$adjustmentId);
@@ -130,6 +157,9 @@ try {
  $db->prepare('DELETE FROM batches WHERE id=?')->execute([$unassignedBatchId]);
  $db->prepare('DELETE FROM batches WHERE id=?')->execute([$batchId]);
  $db->prepare('DELETE FROM teachers WHERE id=?')->execute([$teacherId]);
+ if(isset($atomicFee['activity_log']['id']))$db->prepare('DELETE FROM action_logs WHERE id=?')->execute([(int)$atomicFee['activity_log']['id']]);
+ if(isset($atomicFee['payment']['id']))$db->prepare('DELETE FROM fee_payments WHERE id=?')->execute([(int)$atomicFee['payment']['id']]);
+ DashboardCache::invalidate(1);
  if(isset($tenantSlug))$db->prepare('DELETE FROM tenants WHERE slug=?')->execute([$tenantSlug]);
  TenantContext::reset();
 }

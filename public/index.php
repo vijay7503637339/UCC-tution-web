@@ -19,6 +19,14 @@ if($basePath!=='' && ($path===$basePath || str_starts_with($path,$basePath.'/'))
  $path=substr($path,strlen($basePath));
  if($path==='')$path='/';
 }
+if(str_starts_with($path,'/api/')&&\Ucc\Core\SqlProfiler::enabled()){
+ $profileStarted=hrtime(true);
+ register_shutdown_function(static function()use($profileStarted,$method,$path):void{
+  \Ucc\Core\SqlProfiler::recordRequest(
+   $method,$path,http_response_code(),hrtime(true)-$profileStarted
+  );
+ });
+}
 if(str_starts_with($path,'/api/v1/platform-admin/')){
  (new PlatformAdminController())->handle($method,$path);
 }

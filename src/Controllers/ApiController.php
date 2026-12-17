@@ -11,6 +11,7 @@ use Ucc\Services\AnalyticsService;
 use Ucc\Services\TenantService;
 use Ucc\Services\TenantOnboardingService;
 use Ucc\Services\RazorpayService;
+use Ucc\Services\DashboardCache;
 
 final class ApiController {
  public function handle(string $method,string $path):never {
@@ -127,10 +128,24 @@ final class ApiController {
    }
   }
 
+  // A single endpoint atomically records the fee, student payment dates and audit event.
+  if($method==='POST'&&$path==='/api/v1/fees/collect'){
+   Auth::requireApi();Auth::requirePermission('fees.create');
+   Response::json(['ok'=>true,'data'=>TuitionService::collectFee(Request::json())],201);
+  }
+  if($method==='PUT'&&preg_match('#^/api/v1/fees/([0-9]+)/collect$#',$path,$feeCollectMatch)){
+   Auth::requireApi();Auth::requirePermission('fees.update');
+   Response::json(['ok'=>true,'data'=>TuitionService::collectFee(Request::json(),(int)$feeCollectMatch[1])]);
+  }
+
   if($method==='GET'&&$path==='/api/v1/dashboard'){
    Auth::requireApi();Auth::requirePermission('dashboard.read');
    $month=(string)($_GET['month']??date('Y-m'));
-   Response::json(['ok'=>true,'data'=>TuitionService::dashboard($month)]);
+   $filters=$_GET;
+   $data=DashboardCache::remember(
+    $month,$filters,static fn()=>TuitionService::dashboard($month,$filters)
+   );
+   Response::json(['ok'=>true,'data'=>$data]);
   }
   if($method==='GET'&&$path==='/api/v1/analytics'){
    Auth::requireApi();Auth::requirePermission('analytics.read');
@@ -145,7 +160,11 @@ final class ApiController {
   if($method==='GET'&&$path==='/api/v1/reports/fees'){
    Auth::requireApi();Auth::requirePermission('reports.read');
    $month=(string)($_GET['month']??date('Y-m'));
-   Response::json(['ok'=>true,'data'=>TuitionService::dashboard($month)]);
+   $filters=$_GET;
+   $data=DashboardCache::remember(
+    $month,$filters,static fn()=>TuitionService::dashboard($month,$filters)
+   );
+   Response::json(['ok'=>true,'data'=>$data]);
   }
   if($method==='GET'&&$path==='/api/v1/attendance/students'){
    Auth::requireApi();Auth::requirePermission('attendance.read');

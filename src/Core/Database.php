@@ -13,11 +13,15 @@ final class Database {
    return;
   }
   $dsn=sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',$host,$_ENV['DB_PORT']??'3306',$name);
-  self::$pdo=new PDO($dsn,$user,$_ENV['DB_PASS']??'',[
+  $options=[
    PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
    PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,
    PDO::ATTR_EMULATE_PREPARES=>false
-  ]);
+  ];
+  if(SqlProfiler::enabled()){
+   $options[PDO::ATTR_STATEMENT_CLASS]=[ProfilingPDOStatement::class,[]];
+  }
+  self::$pdo=new PDO($dsn,$user,$_ENV['DB_PASS']??'',$options);
  }
  public static function connection(): PDO {
   if (self::$pdo===null) self::boot();

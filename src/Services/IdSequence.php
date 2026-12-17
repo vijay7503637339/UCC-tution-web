@@ -34,10 +34,15 @@ final class IdSequence {
    $q=$db->prepare('SELECT next_id FROM tenant_id_sequences WHERE resource_name=? FOR UPDATE');
    $q->execute([$resource]);$stored=$q->fetchColumn();
 
-   $max=(int)$db->query('SELECT COALESCE(MAX(id),0) FROM '.$table)->fetchColumn();
+   // Use prepared statements even for table-safe MAX queries so the
+   // opt-in PDO statement profiler records ID allocation latency.
+   $maxQuery=$db->prepare('SELECT COALESCE(MAX(id),0) FROM '.$table);
+   $maxQuery->execute();
+   $max=(int)$maxQuery->fetchColumn();
    if($resource==='student_children'){
-    $familyMax=(int)$db->query('SELECT COALESCE(MAX(id),0) FROM students')->fetchColumn();
-    $max=max($max,$familyMax);
+    $familyMaxQuery=$db->prepare('SELECT COALESCE(MAX(id),0) FROM students');
+    $familyMaxQuery->execute();
+    $max=max($max,(int)$familyMaxQuery->fetchColumn());
    }
    $next=max($stored===false?1:(int)$stored,$max+1);
 

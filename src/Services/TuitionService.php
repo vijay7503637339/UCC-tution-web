@@ -104,7 +104,8 @@ final class TuitionService {
   }
   $sql.=' ORDER BY '.$m['order'].' LIMIT 5000';$query=Database::connection()->prepare($sql);$query->execute($params);$rows=$query->fetchAll(PDO::FETCH_ASSOC);
   if($key==='students'){
-   foreach($rows as &$row)$row['children']=self::children((int)$row['id']);
+   $childrenByFamily=self::childrenForFamilies(array_map('intval',array_column($rows,'id')));
+   foreach($rows as &$row)$row['children']=$childrenByFamily[(int)$row['id']]??[];
    unset($row);
   }
   if($key==='fees'){
@@ -157,6 +158,23 @@ final class TuitionService {
   $q=Database::connection()->prepare('SELECT id,family_id,name,class_name,batch_id,is_active FROM student_children WHERE tenant_id=? AND family_id=? ORDER BY id');$q->execute([TenantContext::id(),$familyId]);return $q->fetchAll(PDO::FETCH_ASSOC);
  }
 
+ /** Load child profiles for multiple families with one indexed query. */
+ private static function childrenForFamilies(array $familyIds):array {
+  $ids=array_values(array_unique(array_filter(array_map('intval',$familyIds),static fn($id)=>$id>0)));
+  if(!$ids)return [];
+  $grouped=[];
+  foreach(array_chunk($ids,500) as $chunk){
+   $marks=implode(',',array_fill(0,count($chunk),'?'));
+   $sql='SELECT id,family_id,name,class_name,batch_id,is_active FROM student_children WHERE tenant_id=? AND family_id IN ('.$marks.') ORDER BY family_id,id';
+   $q=Database::connection()->prepare($sql);
+   $q->execute(array_merge([TenantContext::id()],$chunk));
+   foreach($q->fetchAll(PDO::FETCH_ASSOC) as $child){
+    $grouped[(int)$child['family_id']][]=$child;
+   }
+  }
+  return $grouped;
+ }
+
  // Firestore timestamps were exported as UTC ISO strings and the first importer
  // stored their UTC wall-clock value in MySQL DATETIME. Re-read the preserved
  // source timestamp and convert it to India time; web-entered DATETIME values
@@ -186,11 +204,21 @@ final class TuitionService {
   // Fetch a safe storage window, then decide each payment's exact IST date in PHP.
   $from=(new DateTimeImmutable($start,$timezone))->modify('-2 days')->format('Y-m-d H:i:s');
   $until=(new DateTimeImmutable($end,$timezone))->modify('+2 days')->format('Y-m-d H:i:s');
-  $sql='SELECT p.*,s.name AS student_name,s.class_name AS student_class
-   FROM fee_payments p LEFT JOIN students s ON s.id=p.student_id AND s.tenant_id=p.tenant_id
-   WHERE p.tenant_id=? AND p.paid_on>=? AND p.paid_on<?';$params=[TenantContext::id(),$from,$until];
-  if(!empty($filters['batch_id'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=s.tenant_id AND c.family_id=s.id AND COALESCE(c.batch_id,s.batch_id)=? AND c.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.tenant_id=s.tenant_id AND cx.family_id=s.id) AND s.batch_id=?))';$id=(int)$filters['batch_id'];array_push($params,$id,$id);}
-  if(!empty($filters['class_name'])){$sql.=' AND EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=s.tenant_id AND c.family_id=s.id AND c.is_active=1 AND COALESCE(NULLIF(c.class_name,\'\'),s.class_name)=?)';$params[]=(string)$filters['class_name'];}
+  $needsStudentFilter=!empty($filters['batch_id'])||!empty($filters['class_name']);
+  $join=$needsStudentFilter?' JOIN students s ON s.id=p.student_id AND s.tenant_id=p.tenant_id':'';
+  // Dashboard aggregation does not need the full payment row or student name.
+  $sql='SELECT p.id,p.student_id,p.amount,p.paid_on,p.raw_data
+   FROM fee_payments p'.$join.'
+   WHERE p.tenant_id=? AND p.paid_on>=? AND p.paid_on<?';
+  $params=[TenantContext::id(),$from,$until];
+  if(!empty($filters['batch_id'])){
+   $sql.=' AND (EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=s.tenant_id AND c.family_id=s.id AND COALESCE(c.batch_id,s.batch_id)=? AND c.is_active=1) OR (NOT EXISTS(SELECT 1 FROM student_children cx WHERE cx.tenant_id=s.tenant_id AND cx.family_id=s.id) AND s.batch_id=?))';
+   $id=(int)$filters['batch_id'];array_push($params,$id,$id);
+  }
+  if(!empty($filters['class_name'])){
+   $sql.=' AND EXISTS(SELECT 1 FROM student_children c WHERE c.tenant_id=s.tenant_id AND c.family_id=s.id AND c.is_active=1 AND COALESCE(NULLIF(c.class_name,\'\'),s.class_name)=?)';
+   $params[]=(string)$filters['class_name'];
+  }
   $sql.=' ORDER BY p.paid_on DESC,p.id DESC';
   $q=Database::connection()->prepare($sql);$q->execute($params);$out=[];
   foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
@@ -238,7 +266,7 @@ final class TuitionService {
     self::upsert($table,$values);
     if(array_key_exists('children',$data))self::replaceChildren($id,is_array($data['children'])?$data['children']:[]);
     elseif(!self::children($id))self::replaceChildren($id,[]);
-    $db->commit();return $id;
+    $db->commit();DashboardCache::invalidate($tenantId);return $id;
    }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
   }
 
@@ -267,7 +295,101 @@ final class TuitionService {
    $values['log_date']=$values['log_date']??date('Y-m-d H:i:s');
   }
 
-  self::upsert($table,$values);return $id;
+  self::upsert($table,$values);DashboardCache::invalidate($tenantId);return $id;
+ }
+ /**
+  * Save fee, affected student payment dates and its audit log atomically.
+  * A failure at any stage rolls back the complete operation.
+  */
+ public static function collectFee(array $data,?int $requestedId=null):array {
+  PlanLimitService::assertCanManageRecords(TenantContext::id());
+  $db=Database::connection();$tenantId=TenantContext::id();
+  $studentId=(int)($data['student_id']??0);
+  $amount=(float)self::normalize('amount',$data['amount']??0);
+  if($studentId<=0)throw new RuntimeException('Choose a valid student');
+  if($amount<=0)throw new RuntimeException('Enter an amount greater than zero');
+
+  $feeMonth=self::normalize('fee_month',$data['fee_month']??date('Y-m-01'));
+  $paidOn=self::normalize('paid_on',$data['paid_on']??date('Y-m-d H:i:s'));
+  $method=trim((string)($data['method']??''));
+  $note=trim((string)($data['note']??''));
+
+  $db->beginTransaction();
+  try{
+   $previousStudentId=null;
+   if($requestedId!==null){
+    if($requestedId<=0)throw new RuntimeException('Invalid fee payment ID');
+    $existing=$db->prepare('SELECT student_id FROM fee_payments WHERE tenant_id=? AND id=? FOR UPDATE');
+    $existing->execute([$tenantId,$requestedId]);
+    $previous=$existing->fetchColumn();
+    if($previous===false)throw new RuntimeException('Fee payment not found');
+    $previousStudentId=(int)$previous;
+   }
+
+   $studentIds=array_values(array_unique(array_filter(
+    [$studentId,$previousStudentId],
+    static fn($id)=>$id!==null&&(int)$id>0
+   )));
+   sort($studentIds,SORT_NUMERIC);
+   $marks=implode(',',array_fill(0,count($studentIds),'?'));
+   $studentQuery=$db->prepare(
+    'SELECT id,name FROM students WHERE tenant_id=? AND id IN ('.$marks.') ORDER BY id FOR UPDATE'
+   );
+   $studentQuery->execute(array_merge([$tenantId],$studentIds));
+   $studentRows=$studentQuery->fetchAll(PDO::FETCH_ASSOC);
+   $studentNames=[];
+   foreach($studentRows as $studentRow)$studentNames[(int)$studentRow['id']]=(string)$studentRow['name'];
+   if(!isset($studentNames[$studentId]))throw new RuntimeException('Choose a valid student');
+   if($previousStudentId!==null&&!isset($studentNames[$previousStudentId])){
+    throw new RuntimeException('The original fee student is no longer available');
+   }
+
+   $paymentId=$requestedId??IdSequence::next('fee_payments');
+   if($requestedId===null){
+    $db->prepare(
+     'INSERT INTO fee_payments(id,tenant_id,student_id,amount,fee_month,paid_on,method,note,raw_data) VALUES(?,?,?,?,?,?,?,?,NULL)'
+    )->execute([$paymentId,$tenantId,$studentId,$amount,$feeMonth,$paidOn,$method,$note]);
+   }else{
+    $db->prepare(
+     'UPDATE fee_payments SET student_id=?,amount=?,fee_month=?,paid_on=?,method=?,note=?,raw_data=NULL WHERE tenant_id=? AND id=?'
+    )->execute([$studentId,$amount,$feeMonth,$paidOn,$method,$note,$tenantId,$paymentId]);
+   }
+
+   $lastPaymentDates=[];
+   foreach($studentIds as $affectedStudentId){
+    $latest=$db->prepare('SELECT MAX(paid_on) FROM fee_payments WHERE tenant_id=? AND student_id=?');
+    $latest->execute([$tenantId,$affectedStudentId]);
+    $lastPaid=$latest->fetchColumn();
+    $lastPaymentDates[$affectedStudentId]=$lastPaid===false?null:$lastPaid;
+    $db->prepare('UPDATE students SET last_payment_date=? WHERE tenant_id=? AND id=?')
+       ->execute([$lastPaymentDates[$affectedStudentId],$tenantId,$affectedStudentId]);
+   }
+
+   $studentName=$studentNames[$studentId];
+   $message=$requestedId===null
+    ?'Added fee payment of ₹'.number_format($amount,2).' for '.$studentName
+    :'Updated fee payment of ₹'.number_format($amount,2).' for '.$studentName;
+   $logId=IdSequence::next('action_logs');$logDate=date('Y-m-d H:i:s');
+   $db->prepare(
+    'INSERT INTO action_logs(id,tenant_id,message,log_date,type) VALUES(?,?,?,?,?)'
+   )->execute([$logId,$tenantId,$message,$logDate,'Fee']);
+
+   $db->commit();
+   DashboardCache::invalidate($tenantId);
+   return [
+    'payment'=>[
+     'id'=>$paymentId,'student_id'=>$studentId,'amount'=>$amount,
+     'fee_month'=>$feeMonth,'paid_on'=>$paidOn,'method'=>$method,'note'=>$note
+    ],
+    'students_last_payment'=>$lastPaymentDates,
+    'activity_log'=>[
+     'id'=>$logId,'message'=>$message,'log_date'=>$logDate,'type'=>'Fee'
+    ]
+   ];
+  }catch(\Throwable $error){
+   if($db->inTransaction())$db->rollBack();
+   throw $error;
+  }
  }
  private static function replaceChildren(int $familyId,array $children):void {
   $db=Database::connection();$db->prepare('DELETE FROM student_children WHERE tenant_id=? AND family_id=?')->execute([TenantContext::id(),$familyId]);
@@ -281,10 +403,11 @@ final class TuitionService {
  private static function nextChildId():int{return IdSequence::next('student_children');}
  public static function delete(string $key,string|int $id):void {
   PlanLimitService::assertCanManageRecords(TenantContext::id());
-  if($key==='attendance'){Database::connection()->prepare('DELETE FROM attendance_sessions WHERE tenant_id=? AND id=?')->execute([TenantContext::id(),(string)$id]);return;}
+  if($key==='attendance'){Database::connection()->prepare('DELETE FROM attendance_sessions WHERE tenant_id=? AND id=?')->execute([TenantContext::id(),(string)$id]);DashboardCache::invalidate();return;}
   $m=self::meta($key);
-  if($key==='students'){$q=Database::connection()->prepare('SELECT COUNT(*) FROM fee_payments WHERE tenant_id=? AND student_id=?');$q->execute([TenantContext::id(),$id]);if((int)$q->fetchColumn()>0){Database::connection()->prepare("UPDATE students SET status='inactive' WHERE tenant_id=? AND id=?")->execute([TenantContext::id(),$id]);return;}}
+  if($key==='students'){$q=Database::connection()->prepare('SELECT COUNT(*) FROM fee_payments WHERE tenant_id=? AND student_id=?');$q->execute([TenantContext::id(),$id]);if((int)$q->fetchColumn()>0){Database::connection()->prepare("UPDATE students SET status='inactive' WHERE tenant_id=? AND id=?")->execute([TenantContext::id(),$id]);DashboardCache::invalidate();return;}}
   Database::connection()->prepare('DELETE FROM '.$m['table'].' WHERE tenant_id=? AND id=?')->execute([TenantContext::id(),$id]);
+  DashboardCache::invalidate();
  }
  private static function saveAttendance(array $data,string|int|null $id):string {
   $db=Database::connection();$batch=(int)($data['batch_id']??0);$date=self::normalize('expense_date',$data['session_date']??date('Y-m-d'));
@@ -302,7 +425,7 @@ final class TuitionService {
    $db->prepare('DELETE FROM attendance_records WHERE tenant_id=? AND session_id=?')->execute([TenantContext::id(),$session]);
    $insert=$db->prepare('INSERT INTO attendance_records(tenant_id,session_id,student_id,attendance_status) VALUES(?,?,?,?)');
    foreach($records as $studentId=>$status)if(in_array($status,['present','absent','leave'],true))$insert->execute([TenantContext::id(),$session,(int)$studentId,$status]);
-   $db->commit();return $session;
+   $db->commit();DashboardCache::invalidate(TenantContext::id());return $session;
   }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
  }
  private static function attendanceList(array $filters=[]):array {
@@ -343,6 +466,7 @@ final class TuitionService {
   if(!empty($filters['class_name'])){$sql.=' AND (EXISTS(SELECT 1 FROM student_children fc WHERE fc.tenant_id=s.tenant_id AND fc.family_id=s.id AND fc.is_active=1 AND COALESCE(NULLIF(fc.class_name,\'\'),s.class_name)=?) OR (NOT EXISTS(SELECT 1 FROM student_children fcx WHERE fcx.tenant_id=s.tenant_id AND fcx.family_id=s.id) AND s.class_name=?))';$class=(string)$filters['class_name'];array_push($queryParams,$class,$class);}
   $q=$db->prepare($sql);$q->execute($queryParams);
   $rows=$q->fetchAll(PDO::FETCH_ASSOC);
+  $childrenByFamily=self::childrenForFamilies(array_map('intval',array_column($rows,'id')));
 
   $expected=0.0;$collected=0.0;$pending=0.0;$overdue=0.0;
   $overdueCount=0;$paidCount=0;$partialCount=0;$unpaidCount=0;
@@ -356,7 +480,7 @@ final class TuitionService {
 
    if($due<=0)$paidCount++;elseif($got>0)$partialCount++;else$unpaidCount++;
 
-   $children=self::children((int)$s['id']);
+   $children=$childrenByFamily[(int)$s['id']]??[];
    $count=count(array_filter($children,static function($c)use($filters,$s):bool{
     if((int)$c['is_active']!==1)return false;
     if(!empty($filters['batch_id'])&&((int)($c['batch_id']?:($s['batch_id']??0)))!==(int)$filters['batch_id'])return false;
@@ -395,34 +519,39 @@ final class TuitionService {
   $timezone=new \DateTimeZone('Asia/Kolkata');
   $todayLocal=new DateTimeImmutable('today',$timezone);
   $todayStart=$todayLocal->format('Y-m-d');
-  $tomorrow=$todayLocal->modify('+1 day')->format('Y-m-d');
   $currentMonth=$todayLocal->format('Y-m');
-  if($todayStart>=$start&&$todayStart<$end){
-   $receivedToday=(float)($byDay[$todayStart]['amount']??0);
-   $todayTransactions=(int)($byDay[$todayStart]['transactions']??0);
-  }else{
-   $todayPayments=self::receivedPayments($todayStart,$tomorrow,$filters);
-   $receivedToday=0.0;
-   foreach($todayPayments as $payment)$receivedToday+=(float)$payment['amount'];
-   $todayTransactions=count($todayPayments);
-  }
-
-  // Weekly and calendar-month receipts are independent of the selected fee
-  // month. Keep these aggregates server-side so the dashboard never has to
-  // download every fee row just to calculate the headline totals.
+  $calendarMonthStart=$todayLocal->modify('first day of this month');
+  $calendarMonthEnd=$calendarMonthStart->modify('+1 month');
   $weekStart=$todayLocal->modify('monday this week');
   $weekEndExclusive=$weekStart->modify('+7 days');
-  $weekPayments=self::receivedPayments(
-   $weekStart->format('Y-m-d'),
-   $weekEndExclusive->format('Y-m-d'),
-   $filters
-  );
-  $weekByDay=[];$weekReceived=0.0;
-  foreach($weekPayments as $payment){
+
+  // Reuse one current-window payment query for today, week and month totals.
+  // The window includes the previous-month tail if this week crosses a month.
+  $currentWindowStart=$weekStart<$calendarMonthStart?$weekStart:$calendarMonthStart;
+  if($month===$currentMonth&&$currentWindowStart->format('Y-m-d')===$start){
+   $currentWindowPayments=$monthPayments;
+  }else{
+   $currentWindowPayments=self::receivedPayments(
+    $currentWindowStart->format('Y-m-d'),
+    $calendarMonthEnd->format('Y-m-d'),
+    $filters
+   );
+  }
+
+  $receivedToday=0.0;$todayTransactions=0;
+  $weekByDay=[];$weekReceived=0.0;$weekTransactions=0;
+  $calendarMonthReceived=0.0;$calendarMonthTransactions=0;
+  foreach($currentWindowPayments as $payment){
    $date=(string)$payment['local_paid_date'];$amount=(float)$payment['amount'];
-   $weekReceived+=$amount;
-   if(!isset($weekByDay[$date]))$weekByDay[$date]=['amount'=>0.0,'transactions'=>0];
-   $weekByDay[$date]['amount']+=$amount;$weekByDay[$date]['transactions']++;
+   if($date===$todayStart){$receivedToday+=$amount;$todayTransactions++;}
+   if($date>=$weekStart->format('Y-m-d')&&$date<$weekEndExclusive->format('Y-m-d')){
+    $weekReceived+=$amount;$weekTransactions++;
+    if(!isset($weekByDay[$date]))$weekByDay[$date]=['amount'=>0.0,'transactions'=>0];
+    $weekByDay[$date]['amount']+=$amount;$weekByDay[$date]['transactions']++;
+   }
+   if($date>=$calendarMonthStart->format('Y-m-d')&&$date<$calendarMonthEnd->format('Y-m-d')){
+    $calendarMonthReceived+=$amount;$calendarMonthTransactions++;
+   }
   }
   $weekDailyReceiving=[];
   for($offset=0;$offset<7;$offset++){
@@ -433,18 +562,6 @@ final class TuitionService {
     'transactions'=>(int)($weekByDay[$date]['transactions']??0)
    ];
   }
-
-  $calendarMonthStart=$todayLocal->modify('first day of this month');
-  $calendarMonthEnd=$calendarMonthStart->modify('+1 month');
-  $calendarMonthPayments=$month===$currentMonth
-   ?$monthPayments
-   :self::receivedPayments(
-     $calendarMonthStart->format('Y-m-d'),
-     $calendarMonthEnd->format('Y-m-d'),
-     $filters
-    );
-  $calendarMonthReceived=0.0;
-  foreach($calendarMonthPayments as $payment)$calendarMonthReceived+=(float)$payment['amount'];
 
   // Show every elapsed day in the selected month, including zero-receipt days.
   $monthDate=new DateTimeImmutable($start,$timezone);
@@ -470,10 +587,10 @@ final class TuitionService {
    'new_admissions'=>$new,'expected'=>$expected,'collected_for_month'=>$collected,
    'received_during_month'=>$received,'received_today'=>$receivedToday,
    'today_transactions'=>$todayTransactions,'daily_receiving'=>$dailyReceiving,
-   'week_receiving'=>$weekReceived,'week_transactions'=>count($weekPayments),
+   'week_receiving'=>$weekReceived,'week_transactions'=>$weekTransactions,
    'week_daily_receiving'=>$weekDailyReceiving,
    'calendar_month_receiving'=>$calendarMonthReceived,
-   'calendar_month_transactions'=>count($calendarMonthPayments),
+   'calendar_month_transactions'=>$calendarMonthTransactions,
    'pending'=>$pending,'overdue'=>$overdue,'overdue_count'=>$overdueCount,
    'paid_count'=>$paidCount,'partial_count'=>$partialCount,'unpaid_count'=>$unpaidCount,
    'expenses'=>$expenses,'net'=>$received-$expenses,'enquiries'=>$enquiries
