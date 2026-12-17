@@ -22,7 +22,7 @@ final class Auth {
  }
 
  private static function membershipForUser(int $userId,?int $tenantId=null):?array {
-  $sql="SELECT m.id AS membership_id,m.tenant_id,m.user_id,m.role,m.permissions,m.is_default,
+  $sql="SELECT m.id AS membership_id,m.tenant_id,m.user_id,m.role,,m.is_default,
     t.name AS tenant_name,t.slug AS tenant_slug,t.timezone,t.currency,t.status AS tenant_status
     FROM tenant_memberships m JOIN tenants t ON t.id=m.tenant_id
     WHERE m.user_id=? AND m.status='active' AND t.status='active'";
@@ -31,18 +31,18 @@ final class Auth {
   $sql.=' ORDER BY m.is_default DESC,m.id ASC LIMIT 1';
   $q=Database::connection()->prepare($sql);$q->execute($params);$m=$q->fetch(PDO::FETCH_ASSOC);
   if(!$m)return null;
-  if(is_string($m['permissions']??null))$m['permissions']=json_decode($m['permissions'],true);
   return $m;
  }
 
  private static function activateMembership(array $user,array $membership):array {
-  $permissions=is_array($membership['permissions']??null)?$membership['permissions']:null;
-  TenantContext::set((int)$membership['tenant_id'],(int)$user['id'],(string)$membership['role'],(int)$membership['membership_id'],$permissions);
+  // Every active tenant member has the same application-module access.
+  // Keep the membership role only as informational metadata for existing clients.
+  $permissions=['*'];
+  TenantContext::set((int)$membership['tenant_id'],(int)$user['id'],(int)$membership['membership_id']);
   $user['tenant_id']=(int)$membership['tenant_id'];
   $user['membership_id']=(int)$membership['membership_id'];
   $user['membership_role']=(string)$membership['role'];
-  // Expose the effective membership overrides to PHP API clients. The
-  // TenantAuthorizer remains authoritative for every protected endpoint.
+  // Older Flutter clients use this wildcard to show every application module.
   $user['permissions']=$permissions;
   $user['tenant']=[
    'id'=>(int)$membership['tenant_id'],'name'=>$membership['tenant_name'],
@@ -58,14 +58,13 @@ final class Auth {
   $membershipId=(int)($u['membership_id']??0);
   if($membershipId<=0){self::logout();Response::redirect('/login');}
   $q=Database::connection()->prepare(
-   "SELECT m.id AS membership_id,m.tenant_id,m.user_id,m.role,m.permissions,m.is_default,
+   "SELECT m.id AS membership_id,m.tenant_id,m.user_id,m.role,,m.is_default,
     t.name AS tenant_name,t.slug AS tenant_slug,t.timezone,t.currency,t.status AS tenant_status
     FROM tenant_memberships m JOIN tenants t ON t.id=m.tenant_id
     WHERE m.id=? AND m.user_id=? AND m.status='active' AND t.status='active' LIMIT 1"
   );
   $q->execute([$membershipId,(int)$u['id']]);$membership=$q->fetch(PDO::FETCH_ASSOC);
   if(!$membership){self::logout();Response::redirect('/login');}
-  if(is_string($membership['permissions']??null))$membership['permissions']=json_decode($membership['permissions'],true);
   return self::activateMembership($u,$membership);
  }
 
@@ -105,7 +104,7 @@ final class Auth {
    'membership'=>[
     'id'=>(int)$membership['membership_id'],
     'role'=>$membership['role'],
-    'permissions'=>$membership['permissions']??null
+    'permissions'=>$user['permissions']??['*']
    ]
   ];
  }
@@ -143,7 +142,7 @@ final class Auth {
   $hash=hash('sha256',$token);
   $q=Database::connection()->prepare(
    "SELECT u.id,u.name,u.email,u.role,t.id AS tenant_id,t.name AS tenant_name,t.slug AS tenant_slug,
-    t.timezone,t.currency,m.id AS membership_id,m.role AS membership_role,m.permissions
+    t.timezone,t.currency,m.id AS membership_id,m.role AS membership_role,
     FROM api_tokens tok
     JOIN users u ON u.id=tok.user_id
     JOIN tenant_memberships m ON m.id=tok.membership_id AND m.user_id=u.id AND m.tenant_id=tok.tenant_id
@@ -153,7 +152,6 @@ final class Auth {
   );
   $q->execute([$hash]);$u=$q->fetch(PDO::FETCH_ASSOC);
   if(!$u){TenantContext::reset();return null;}
-  if(is_string($u['permissions']??null))$u['permissions']=json_decode($u['permissions'],true);
   $membership=[
    'membership_id'=>(int)$u['membership_id'],'tenant_id'=>(int)$u['tenant_id'],
    'role'=>(string)$u['membership_role'],'permissions'=>$u['permissions']??null,
@@ -171,9 +169,4 @@ final class Auth {
   return $u;
  }
 
- public static function requirePermission(string $permission):void {
-  if(!TenantAuthorizer::allows($permission)){
-   Response::json(['ok'=>false,'error'=>['code'=>'FORBIDDEN','message'=>'Your role does not have permission for this action','permission'=>$permission]],403);
-  }
- }
 }

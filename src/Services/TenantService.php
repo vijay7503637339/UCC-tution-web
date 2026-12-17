@@ -17,13 +17,14 @@ final class TenantService {
  public static function membershipsForUser(int $userId):array {
   $q=Database::connection()->prepare(
    "SELECT t.id AS tenant_id,t.name AS tenant_name,t.slug,t.timezone,t.currency,t.status AS tenant_status,
-    m.id AS membership_id,m.role,m.is_default,m.permissions
+    m.id AS membership_id,m.role,m.is_default
     FROM tenant_memberships m JOIN tenants t ON t.id=m.tenant_id
     WHERE m.user_id=? AND m.status='active' AND t.status='active'
     ORDER BY m.is_default DESC,t.name ASC"
   );
   $q->execute([$userId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
-  foreach($rows as &$row){if(is_string($row['permissions']??null))$row['permissions']=json_decode($row['permissions'],true);}
+  // Compatibility field for existing Flutter clients. Every active member has full access.
+  foreach($rows as &$row)$row['permissions']=['*'];
   unset($row);return $rows;
  }
 

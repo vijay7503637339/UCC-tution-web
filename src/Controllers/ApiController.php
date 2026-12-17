@@ -45,20 +45,20 @@ final class ApiController {
    Response::json(['ok'=>true,'data'=>$result]);
   }
   if($method==='GET'&&$path==='/api/v1/tenant/plans'){
-   Auth::requireApi();Auth::requirePermission('tenant.read');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>['items'=>RazorpayService::plans()]]);
   }
   if($method==='GET'&&$path==='/api/v1/tenant/billing/status'){
-   Auth::requireApi();Auth::requirePermission('tenant.read');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>RazorpayService::status()]);
   }
   if($method==='POST'&&$path==='/api/v1/tenant/billing/subscriptions'){
-   $user=Auth::requireApi();Auth::requirePermission('tenant.update');
+   $user=Auth::requireApi();
    $body=Request::json();
    Response::json(['ok'=>true,'data'=>RazorpayService::createSubscription((string)($body['plan_code']??''),(string)($body['interval']??'monthly'),$user)],201);
   }
   if($method==='POST'&&$path==='/api/v1/tenant/billing/verify'){
-   Auth::requireApi();Auth::requirePermission('tenant.update');
+   Auth::requireApi();
    $body=Request::json();
    Response::json(['ok'=>true,'data'=>RazorpayService::verifyCheckout((string)($body['razorpay_subscription_id']??''),(string)($body['razorpay_payment_id']??''),(string)($body['razorpay_signature']??''))]);
   }
@@ -79,23 +79,23 @@ final class ApiController {
   if($method==='POST'&&$path==='/api/v1/auth/logout')$this->logout();
 
   if($path==='/api/v1/tenant'&&$method==='GET'){
-   Auth::requireApi();Auth::requirePermission('tenant.read');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>TenantService::current()]);
   }
   if($path==='/api/v1/tenant'&&$method==='PUT'){
-   Auth::requireApi();Auth::requirePermission('tenant.update');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>TenantService::updateCurrent(Request::json())]);
   }
   if($path==='/api/v1/tenant/subscription'&&$method==='GET'){
-   Auth::requireApi();Auth::requirePermission('tenant.read');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>TenantService::currentSubscription()]);
   }
   if($path==='/api/v1/tenant/invitations'&&$method==='GET'){
-   Auth::requireApi();Auth::requirePermission('members.read');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>['items'=>TenantOnboardingService::invitations()]]);
   }
   if($path==='/api/v1/tenant/invitations'&&$method==='POST'){
-   Auth::requireApi();Auth::requirePermission('members.invite');
+   Auth::requireApi();
    $body=Request::json();
    Response::json(['ok'=>true,'data'=>TenantOnboardingService::invite((string)($body['email']??''),(string)($body['role']??'staff'))],201);
   }
@@ -104,12 +104,12 @@ final class ApiController {
    Response::json(['ok'=>true,'data'=>TenantOnboardingService::accept((string)($body['token']??''))]);
   }
   if(preg_match('#^/api/v1/tenant/invitations/([0-9]+)/revoke$#',$path,$m)&&$method==='POST'){
-   Auth::requireApi();Auth::requirePermission('members.invite');
+   Auth::requireApi();
    TenantOnboardingService::revoke((int)$m[1]);
    Response::json(['ok'=>true,'data'=>['revoked'=>true]]);
   }
   if($path==='/api/v1/tenant/members'&&$method==='GET'){
-   Auth::requireApi();Auth::requirePermission('members.read');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>['items'=>TenantService::members()]]);
   }
 
@@ -117,11 +117,11 @@ final class ApiController {
    $user=Auth::requireApi();
    $settingKey=$settingsMatch[1];
    if($method==='GET'){
-    Auth::requirePermission('tenant.read');
+    
     Response::json(['ok'=>true,'data'=>TenantService::appSetting($settingKey)]);
    }
    if($method==='PUT'){
-    Auth::requirePermission('tenant.update');
+    
     $body=Request::json();$value=$body['value']??null;
     if(!is_array($value))Response::json(['ok'=>false,'error'=>['code'=>'VALIDATION_ERROR','message'=>'value must be a JSON object or array']],422);
     Response::json(['ok'=>true,'data'=>TenantService::saveAppSetting($settingKey,$value,(int)$user['id'])]);
@@ -130,16 +130,16 @@ final class ApiController {
 
   // A single endpoint atomically records the fee, student payment dates and audit event.
   if($method==='POST'&&$path==='/api/v1/fees/collect'){
-   Auth::requireApi();Auth::requirePermission('fees.create');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>TuitionService::collectFee(Request::json())],201);
   }
   if($method==='PUT'&&preg_match('#^/api/v1/fees/([0-9]+)/collect$#',$path,$feeCollectMatch)){
-   Auth::requireApi();Auth::requirePermission('fees.update');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>TuitionService::collectFee(Request::json(),(int)$feeCollectMatch[1])]);
   }
 
   if($method==='GET'&&$path==='/api/v1/dashboard'){
-   Auth::requireApi();Auth::requirePermission('dashboard.read');
+   Auth::requireApi();
    $month=(string)($_GET['month']??date('Y-m'));
    $filters=$_GET;
    $data=DashboardCache::remember(
@@ -148,17 +148,17 @@ final class ApiController {
    Response::json(['ok'=>true,'data'=>$data]);
   }
   if($method==='GET'&&$path==='/api/v1/analytics'){
-   Auth::requireApi();Auth::requirePermission('analytics.read');
+   Auth::requireApi();
    $month=(string)($_GET['month']??date('Y-m'));
    Response::json(['ok'=>true,'data'=>AnalyticsService::overview($month)]);
   }
   if($method==='GET'&&$path==='/api/v1/reminders'){
-   Auth::requireApi();Auth::requirePermission('reminders.read');
+   Auth::requireApi();
    $month=(string)($_GET['month']??date('Y-m'));
    Response::json(['ok'=>true,'data'=>TuitionService::reminders($month)]);
   }
   if($method==='GET'&&$path==='/api/v1/reports/fees'){
-   Auth::requireApi();Auth::requirePermission('reports.read');
+   Auth::requireApi();
    $month=(string)($_GET['month']??date('Y-m'));
    $filters=$_GET;
    $data=DashboardCache::remember(
@@ -167,33 +167,33 @@ final class ApiController {
    Response::json(['ok'=>true,'data'=>$data]);
   }
   if($method==='GET'&&$path==='/api/v1/attendance/students'){
-   Auth::requireApi();Auth::requirePermission('attendance.read');
+   Auth::requireApi();
    $batch=(int)($_GET['batch_id']??0);
    Response::json(['ok'=>true,'data'=>TuitionService::attendanceStudents($batch)]);
   }
   if($path==='/api/v1/attendance'&&$method==='GET'){
-   Auth::requireApi();Auth::requirePermission('attendance.read');
+   Auth::requireApi();
    Response::json(['ok'=>true,'data'=>['items'=>TuitionService::all('attendance',$_GET)]]);
   }
   if(preg_match('#^/api/v1/attendance/([^/]+)$#',$path,$m)&&$method==='GET'){
-   Auth::requireApi();Auth::requirePermission('attendance.read');
+   Auth::requireApi();
    $data=TuitionService::find('attendance',rawurldecode($m[1]));
    if(!$data)Response::json(['ok'=>false,'error'=>['code'=>'NOT_FOUND','message'=>'Attendance session not found']],404);
    Response::json(['ok'=>true,'data'=>$data]);
   }
   if($path==='/api/v1/attendance'&&$method==='POST'){
-   Auth::requireApi();Auth::requirePermission('attendance.create');
+   Auth::requireApi();
    $data=Request::json();$id=TuitionService::save('attendance',$data);
    Response::json(['ok'=>true,'data'=>['id'=>$id]],201);
   }
 
   if(preg_match('#^/api/v1/attendance/([^/]+)$#',$path,$m)&&$method==='PUT'){
-   Auth::requireApi();Auth::requirePermission('attendance.update');
+   Auth::requireApi();
    $data=Request::json();$id=TuitionService::save('attendance',$data,rawurldecode($m[1]));
    Response::json(['ok'=>true,'data'=>['id'=>$id]]);
   }
   if(preg_match('#^/api/v1/attendance/([^/]+)$#',$path,$m)&&$method==='DELETE'){
-   Auth::requireApi();Auth::requirePermission('attendance.delete');
+   Auth::requireApi();
    TuitionService::delete('attendance',rawurldecode($m[1]));
    Response::json(['ok'=>true,'data'=>['deleted'=>true]]);
   }
@@ -204,27 +204,27 @@ final class ApiController {
    if(!in_array($key,$resources,true))Response::json(['ok'=>false,'error'=>['code'=>'UNKNOWN_RESOURCE','message'=>'Unknown API resource']],404);
    Auth::requireApi();
    if($method==='GET'&&$id===null){
-    Auth::requirePermission($key.'.read');
+    
     Response::json(['ok'=>true,'data'=>['items'=>TuitionService::all($key,$_GET)]]);
    }
    if($method==='GET'&&$id!==null){
-    Auth::requirePermission($key.'.read');
+    
     $record=TuitionService::find($key,$id);
     if(!$record)Response::json(['ok'=>false,'error'=>['code'=>'NOT_FOUND','message'=>'Record not found']],404);
     Response::json(['ok'=>true,'data'=>$record]);
    }
    if($method==='POST'&&$id===null){
-    Auth::requirePermission($key.'.create');
+    
     $newId=TuitionService::save($key,Request::json());
     Response::json(['ok'=>true,'data'=>['id'=>$newId]],201);
    }
    if($method==='PUT'&&$id!==null){
-    Auth::requirePermission($key.'.update');
+    
     $newId=TuitionService::save($key,Request::json(),$id);
     Response::json(['ok'=>true,'data'=>['id'=>$newId]]);
    }
    if($method==='DELETE'&&$id!==null){
-    Auth::requirePermission($key.'.delete');
+    
     TuitionService::delete($key,$id);
     Response::json(['ok'=>true,'data'=>['deleted'=>true]]);
    }

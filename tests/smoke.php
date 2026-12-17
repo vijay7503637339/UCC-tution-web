@@ -5,7 +5,6 @@ require dirname(__DIR__).'/src/bootstrap.php';
 use Ucc\Core\Auth;
 use Ucc\Core\Database;
 use Ucc\Core\TenantContext;
-use Ucc\Core\TenantAuthorizer;
 use Ucc\Services\AnalyticsService;
 use Ucc\Services\TuitionService;
 use Ucc\Services\TenantOnboardingService;
@@ -43,7 +42,7 @@ try {
  if((int)$migrationCheck->fetchColumn()!==1)throw new RuntimeException('Commercial migration completion marker missing');
  $migrationCheck->execute(['20261217_001_api_performance']);
  if((int)$migrationCheck->fetchColumn()!==1)throw new RuntimeException('API performance migration completion marker missing');
- TenantContext::set(1,1,'owner');
+ TenantContext::set(1,1);
  TuitionService::save('teachers',['name'=>'CI Teacher','subject'=>'Maths','phone'=>'9999999999'],$teacherId);
  TuitionService::save('batches',['name'=>'CI Batch','subject'=>'Maths','schedule'=>'Mon-Fri','teacher_id'=>$teacherId],$batchId);
  TuitionService::save('batches',['name'=>'CI Unassigned Batch','subject'=>'General','schedule'=>'Flexible','teacher_id'=>0],$unassignedBatchId);
@@ -97,9 +96,7 @@ try {
  if(!array_key_exists('week_receiving',$dashboard)||!array_key_exists('week_daily_receiving',$dashboard)||!array_key_exists('calendar_month_receiving',$dashboard))throw new RuntimeException('Server-side weekly/month dashboard aggregates are missing');
  if((float)$dashboard['week_receiving']<500.0||(float)$dashboard['calendar_month_receiving']<500.0)throw new RuntimeException('Server-side weekly/month receiving totals failed');
  if((int)$dashboard['today_transactions']<1)throw new RuntimeException('Server-side today transaction count failed');
- TenantContext::set(1,1,'teacher');
- if(!TenantAuthorizer::allows('attendance.create')||TenantAuthorizer::allows('fees.create'))throw new RuntimeException('Tenant role permission policy failed');
- TenantContext::set(1,1,'owner');
+ TenantContext::set(1,1);
  $profile=TuitionService::find('students',$studentId);
  if(!$profile||count($profile['children'])!==1)throw new RuntimeException('Student child-profile save/read failed');
  $attendance=TuitionService::find('attendance',date('Y-m-d').'_'.$batchId);
@@ -120,11 +117,22 @@ try {
  $_SERVER['HTTP_AUTHORIZATION']='Bearer '.$token;
  if(!Auth::apiUser())throw new RuntimeException('API bearer-token validation failed');
 
- TenantContext::set(1,$testUserId,'owner');
+ TenantContext::set(1,$testUserId);
  $inviteEmail='ci-invite-'.$suffix.'@example.test';
  $invite=TenantOnboardingService::invite($inviteEmail,'teacher');
- $accepted=TenantOnboardingService::acceptRegistration($invite['invitation_token'],'CI Invited Teacher','Invite-Passphrase-'.$suffix);
+ $invitePassword='Invite-Passphrase-'.$suffix;
+ $accepted=TenantOnboardingService::acceptRegistration($invite['invitation_token'],'CI Invited Teacher',$invitePassword);
  if(($accepted['role']??null)!=='teacher'||empty($accepted['joined']))throw new RuntimeException('Staff invitation registration failed');
+ if(!Auth::loginToken($inviteEmail,$invitePassword,1))throw new RuntimeException('Invited member API login failed');
+ $memberSession=Auth::lastIssuedToken();
+ if(($memberSession['membership']['role']??null)!=='teacher'||($memberSession['membership']['permissions']??null)!==['*']){
+  throw new RuntimeException('Invited member did not receive full application access');
+ }
+ $_SERVER['HTTP_AUTHORIZATION']='Bearer '.($memberSession['token']??'');
+ $memberUser=Auth::apiUser();
+ if(!is_array($memberUser)||($memberUser['permissions']??null)!==['*']){
+  throw new RuntimeException('Restored invited-member session did not retain full application access');
+ }
  $inviteRows=TenantOnboardingService::invitations();
  if(!count(array_filter($inviteRows,static fn($row)=>$row['email']===$inviteEmail&&$row['status']==='accepted')))throw new RuntimeException('Staff invitation status tracking failed');
 
@@ -132,7 +140,7 @@ try {
  $db->prepare('INSERT INTO tenants(name,slug,timezone,currency,status) VALUES(?,?, "Asia/Kolkata","INR","active")')
   ->execute(['CI Other Centre',$tenantSlug]);
  $otherTenantId=(int)$db->lastInsertId();
- TenantContext::set($otherTenantId,$testUserId,'owner');
+ TenantContext::set($otherTenantId,$testUserId);
  if(TuitionService::find('students',$studentId)!==null)throw new RuntimeException('Cross-tenant student read was not blocked');
  if(abs((float)AnalyticsService::overview($month)['totals']['expected'])>0.01)throw new RuntimeException('Cross-tenant analytics isolation failed');
  $blocked=false;
@@ -142,6 +150,7 @@ try {
  echo "PASS: MySQL schema, tenant isolation, tenant auth, staff invitation registration, CRUD, fee adjustments, dashboard, child profiles, attendance, analytics and reminders.\n";
 } finally {
  $db->prepare("DELETE FROM tenant_invitations WHERE tenant_id=1 AND email LIKE 'ci-invite-%@example.test'")->execute();
+ $db->prepare("DELETE FROM api_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'ci-invite-%@example.test')")->execute();
  $db->prepare("DELETE FROM tenant_memberships WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'ci-invite-%@example.test')")->execute();
  $db->prepare("DELETE FROM users WHERE email LIKE 'ci-invite-%@example.test'")->execute();
  $db->prepare('DELETE FROM api_tokens WHERE user_id IN (SELECT id FROM users WHERE email=?)')->execute([$email]);

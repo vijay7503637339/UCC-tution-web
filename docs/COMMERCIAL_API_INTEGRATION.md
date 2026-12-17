@@ -49,7 +49,7 @@ Apply the existing commercial migrations to the target MySQL database before ena
 
 ## Server-side Dashboard, Analytics and Reports
 
-All three endpoints require a tenant bearer token and the matching role permission:
+All three endpoints require a valid tenant bearer token. Every active member of the selected tuition centre has the same application-module access:
 
 - `GET /api/v1/dashboard?month=YYYY-MM` — selected fee-month expected, collected, pending, overdue, paid/partial/unpaid counts; current-day receiving; selected-month daily receiving; current calendar week and current calendar month receipt totals; expenses, net and enquiry count.
 - `GET /api/v1/analytics?month=YYYY-MM` — tenant-scoped family/student/class totals, batch and teacher counts, expected/collected fees, and class-wise attendance totals (present/absent/leave).
@@ -73,7 +73,7 @@ The selected `month` controls the fee expectation/collection report. The week an
 - `POST /api/v1/tenant/billing/verify` accepts `razorpay_subscription_id`, `razorpay_payment_id` and `razorpay_signature`. PHP validates the HMAC signature and fetches the authoritative Razorpay subscription status before activating the paid plan.
 - `POST /api/v1/webhooks/razorpay` receives signed provider lifecycle events.
 
-Only tenant members with `tenant.update` may create and verify a subscription. The Flutter client hides Billing for members without `tenant.read`, and disables duplicate purchase while `subscription_locked` is true. A `created` pending checkout can be resumed with the same plan/interval and existing Razorpay subscription ID.
+Any authenticated member of the selected tuition centre can access Billing endpoints. Subscription status and checkout verification rules remain enforced independently of member roles. A `created` pending checkout can be resumed with the same plan/interval and existing Razorpay subscription ID.
 
 The currently seeded annual prices remain unconfigured (null) until the plan/pricing policy is approved. The mobile Checkout screen disables an interval when the API reports no positive price. Razorpay Checkout is native Android/iOS; a Flutter web build remains view-only.
 
@@ -83,7 +83,18 @@ The PHP API blocks business-resource saves/deletes and tenant app-setting writes
 
 ## Tenant team and invitation flow
 
-The commercial Flutter Team screen lists members and pending invitations using `GET /api/v1/tenant/members` and `GET /api/v1/tenant/invitations`. Owner/admin roles with `members.invite` can create and revoke pending invitations. New invitees can use the login page's invitation form; the client calls `POST /api/v1/auth/invitations/accept`, then obtains a bearer session scoped to the invited tenant.
+The commercial Flutter Team screen lists members and pending invitations using `GET /api/v1/tenant/members` and `GET /api/v1/tenant/invitations`. Any authenticated member can create and revoke pending invitations. Invitation role values are retained only as display metadata; they do not limit application access. New invitees can use the login page's invitation form; the client calls `POST /api/v1/auth/invitations/accept`, then obtains a bearer session scoped to the invited tenant.
 
 The API also supports an existing signed-in account accepting an invitation through `POST /api/v1/tenant/invitations/accept`; a dedicated client UI for that existing-account flow, and tenant-owner edit/remove controls for active memberships, are not included yet. The Platform Super Admin membership controls remain separate.
 
+
+
+## Simplified tenant member access
+
+Fine-grained role permissions have been removed from the application API. Once a user has a valid bearer token and an active membership in a tuition centre, the user can read and create/update/delete all tuition application resources, including students, fees, fee adjustments, attendance, enquiries, expenses, reminders, analytics and reports.
+
+The API still authenticates every protected request and scopes all business queries to the authenticated tenant. One tenant's members cannot read or modify another tenant's records unless they also have an active membership in that tenant.
+
+The legacy membership `role` and `permissions` columns remain in the database for compatibility with existing accounts and Team screens. Roles are informational only; the API returns an effective `permissions: ["*"]` value to older Flutter clients so they show all application modules. No database migration is required for this change.
+
+Subscription entitlement checks remain separate from user permissions. When a tenant's subscription is expired or suspended, existing billing rules may still make write operations read-only until the subscription is renewed.
