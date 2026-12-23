@@ -95,8 +95,10 @@ This step is optional and separate from normal web operation.
 4. Export every root collection and nested subcollection to a local JSONL snapshot:
 
    ~~~sh
-   python migration/export_firestore.py
+   python migration/export_firestore.py --include-collections students fees batches teachers attendance enquiries expenses
    ~~~
+
+This exports the seven collections already used by the UCC migration. Large actionLogs and unrelated root collections are excluded; nested subcollections under the selected roots are still exported.
 
 5. Preview document counts without database writes:
 
