@@ -120,7 +120,7 @@ final class WebController {
    $month=$this->monthParam();$monthStart=new \DateTimeImmutable($month.'-01',$timezone);$start=$monthStart->format('Y-m-d');$end=$monthStart->modify('+1 month')->format('Y-m-d');
    $heading='Payments received in '.$monthStart->format('F Y');$rangeLabel=$monthStart->format('F Y');$backMonth=$month;
   }
-  $rows=TuitionService::receivedPayments($start,$end,$filters);$total=0.0;foreach($rows as $row)$total+=(float)$row['amount'];
+  $rows=TuitionService::receivedPayments($start,$end,$filters,true);$total=0.0;foreach($rows as $row)$total+=(float)$row['amount'];
   $query=http_build_query(array_filter(['month'=>$backMonth,'batch_id'=>$filters['batch_id'],'class_name'=>$filters['class_name']],static fn($v)=>$v!==''&&$v!==null));
   $body='<div class="toolbar"><a class="btn secondary" href="/?'.H::e($query).'">← Back to dashboard</a><span class="pill blue">'.count($rows).' transactions</span></div>';
   $body.='<div class="grid stats three"><article class="stat-card"><span>Total received</span><strong>'.H::money($total).'</strong><small>'.H::e($rangeLabel).' · IST</small></article><article class="stat-card"><span>Transactions</span><strong>'.number_format(count($rows)).'</strong><small>Individual fee receipts</small></article><article class="stat-card"><span>Average receipt</span><strong>'.H::money(count($rows)>0?$total/count($rows):0).'</strong><small>Per transaction</small></article></div>';

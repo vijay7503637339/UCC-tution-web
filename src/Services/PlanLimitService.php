@@ -26,7 +26,6 @@ final class PlanLimitService {
 
  public static function assertCanCreateStudent(?int $tenantId=null):void {
   $tenantId??=TenantContext::id();
-  self::assertCanManageRecords($tenantId);
   $q=Database::connection()->prepare("SELECT p.max_students,s.status,s.current_period_ends_at,s.trial_ends_at,s.grace_ends_at FROM tenant_subscriptions s JOIN tenant_plans p ON p.plan_code=s.plan_code WHERE s.tenant_id=? LIMIT 1");
   $q->execute([$tenantId]);$sub=$q->fetch(\PDO::FETCH_ASSOC);
   if(!$sub)throw new RuntimeException('This tuition centre has no subscription plan configured.');

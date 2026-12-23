@@ -24,6 +24,10 @@ error_reporting(E_ALL);
 ini_set('display_errors',($_ENV['APP_DEBUG']??'false')==='true'?'1':'0');
 set_exception_handler(static function(Throwable $e): void {
  error_log((string)$e);
+ if(PHP_SAPI==='cli'){
+  fwrite(STDERR,(string)$e.PHP_EOL);
+  exit(1);
+ }
  $requestPath=parse_url((string)($_SERVER['REQUEST_URI']??''),PHP_URL_PATH)?:'';
  $apiPrefix=(UCC_BASE_PATH===''?'':UCC_BASE_PATH).'/api/';
  if(str_starts_with($requestPath,$apiPrefix)){

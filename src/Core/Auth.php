@@ -22,7 +22,7 @@ final class Auth {
  }
 
  private static function membershipForUser(int $userId,?int $tenantId=null):?array {
-  $sql="SELECT m.id AS membership_id,m.tenant_id,m.user_id,m.role,,m.is_default,
+  $sql="SELECT m.id AS membership_id,m.tenant_id,m.user_id,m.role,m.is_default,
     t.name AS tenant_name,t.slug AS tenant_slug,t.timezone,t.currency,t.status AS tenant_status
     FROM tenant_memberships m JOIN tenants t ON t.id=m.tenant_id
     WHERE m.user_id=? AND m.status='active' AND t.status='active'";
@@ -58,7 +58,7 @@ final class Auth {
   $membershipId=(int)($u['membership_id']??0);
   if($membershipId<=0){self::logout();Response::redirect('/login');}
   $q=Database::connection()->prepare(
-   "SELECT m.id AS membership_id,m.tenant_id,m.user_id,m.role,,m.is_default,
+   "SELECT m.id AS membership_id,m.tenant_id,m.user_id,m.role,m.is_default,
     t.name AS tenant_name,t.slug AS tenant_slug,t.timezone,t.currency,t.status AS tenant_status
     FROM tenant_memberships m JOIN tenants t ON t.id=m.tenant_id
     WHERE m.id=? AND m.user_id=? AND m.status='active' AND t.status='active' LIMIT 1"
@@ -142,7 +142,7 @@ final class Auth {
   $hash=hash('sha256',$token);
   $q=Database::connection()->prepare(
    "SELECT u.id,u.name,u.email,u.role,t.id AS tenant_id,t.name AS tenant_name,t.slug AS tenant_slug,
-    t.timezone,t.currency,m.id AS membership_id,m.role AS membership_role,
+    t.timezone,t.currency,m.id AS membership_id,m.role AS membership_role,tok.last_used_at
     FROM api_tokens tok
     JOIN users u ON u.id=tok.user_id
     JOIN tenant_memberships m ON m.id=tok.membership_id AND m.user_id=u.id AND m.tenant_id=tok.tenant_id
@@ -152,6 +152,8 @@ final class Auth {
   );
   $q->execute([$hash]);$u=$q->fetch(PDO::FETCH_ASSOC);
   if(!$u){TenantContext::reset();return null;}
+  $lastUsedRaw=$u['last_used_at']??null;
+  unset($u['last_used_at']);
   $membership=[
    'membership_id'=>(int)$u['membership_id'],'tenant_id'=>(int)$u['tenant_id'],
    'role'=>(string)$u['membership_role'],'permissions'=>$u['permissions']??null,
@@ -159,7 +161,11 @@ final class Auth {
    'timezone'=>$u['timezone'],'currency'=>$u['currency']
   ];
   $u=self::activateMembership($u,$membership);
-  Database::connection()->prepare('UPDATE api_tokens SET last_used_at=UTC_TIMESTAMP() WHERE token_hash=?')->execute([$hash]);
+  // Throttle last_used_at updates to reduce InnoDB write contention on shared hosting.
+  $lastUsedAt=is_string($lastUsedRaw)&&$lastUsedRaw!==''?strtotime($lastUsedRaw.' UTC'):false;
+  if($lastUsedAt===false||(time()-$lastUsedAt)>=300){
+   Database::connection()->prepare('UPDATE api_tokens SET last_used_at=UTC_TIMESTAMP() WHERE token_hash=?')->execute([$hash]);
+  }
   return $u;
  }
 

@@ -10,14 +10,14 @@ use Ucc\Core\TenantContext;
 
 final class TuitionService {
  private const MAP = [
-  'students'=>['table'=>'students','order'=>'name ASC','fields'=>['name','class_name','guardian_phone','batch_id','teacher_id','monthly_fee','due_day','joined_on','is_fees_advance','status','last_reminder','last_payment_date']],
-  'batches'=>['table'=>'batches','order'=>'name ASC','fields'=>['name','subject','schedule','teacher_id']],
-  'teachers'=>['table'=>'teachers','order'=>'name ASC','fields'=>['name','subject','phone']],
-  'fees'=>['table'=>'fee_payments','order'=>'paid_on DESC, id DESC','fields'=>['student_id','amount','fee_month','paid_on','method','note']],
-  'fee-adjustments'=>['table'=>'fee_adjustments','order'=>'fee_month DESC, id DESC','fields'=>['student_id','fee_month','adjusted_fee','reason']],
-  'enquiries'=>['table'=>'enquiries','order'=>'created_at DESC, id DESC','fields'=>['student_name','class_name','parent_name','phone','address','enquiry_date','expected_join_date','notes','status','source','converted_to_student_id','admission_date']],
-  'expenses'=>['table'=>'expenses','order'=>'expense_date DESC, id DESC','fields'=>['amount','description','category','expense_date']],
-  'action-logs'=>['table'=>'action_logs','order'=>'log_date DESC, id DESC','fields'=>['message','log_date','type']]
+  'students'=>['table'=>'students','select'=>'id,tenant_id,name,class_name,guardian_phone,batch_id,teacher_id,monthly_fee,due_day,joined_on,is_fees_advance,status,last_reminder,last_payment_date,created_at,updated_at','order'=>'name ASC','fields'=>['name','class_name','guardian_phone','batch_id','teacher_id','monthly_fee','due_day','joined_on','is_fees_advance','status','last_reminder','last_payment_date']],
+  'batches'=>['table'=>'batches','select'=>'id,tenant_id,name,subject,schedule,teacher_id,created_at,updated_at','order'=>'name ASC','fields'=>['name','subject','schedule','teacher_id']],
+  'teachers'=>['table'=>'teachers','select'=>'id,tenant_id,name,subject,phone,created_at,updated_at','order'=>'name ASC','fields'=>['name','subject','phone']],
+  'fees'=>['table'=>'fee_payments','select'=>'id,tenant_id,student_id,amount,fee_month,paid_on,method,note,raw_data,created_at,updated_at','order'=>'paid_on DESC, id DESC','fields'=>['student_id','amount','fee_month','paid_on','method','note']],
+  'fee-adjustments'=>['table'=>'fee_adjustments','select'=>'id,tenant_id,student_id,fee_month,adjusted_fee,reason,created_at,updated_at','order'=>'fee_month DESC, id DESC','fields'=>['student_id','fee_month','adjusted_fee','reason']],
+  'enquiries'=>['table'=>'enquiries','select'=>'id,tenant_id,student_name,class_name,parent_name,phone,address,enquiry_date,expected_join_date,notes,status,source,converted_to_student_id,admission_date,created_at,updated_at','order'=>'created_at DESC, id DESC','fields'=>['student_name','class_name','parent_name','phone','address','enquiry_date','expected_join_date','notes','status','source','converted_to_student_id','admission_date']],
+  'expenses'=>['table'=>'expenses','select'=>'id,tenant_id,amount,description,category,expense_date,created_at,updated_at','order'=>'expense_date DESC, id DESC','fields'=>['amount','description','category','expense_date']],
+  'action-logs'=>['table'=>'action_logs','select'=>'id,tenant_id,message,log_date,type','order'=>'log_date DESC, id DESC','fields'=>['message','log_date','type']]
  ];
  public static function map():array{return self::MAP;}
  public static function nextId(string $table):int {
@@ -39,7 +39,7 @@ final class TuitionService {
  }
  public static function all(string $key,array $filters=[]):array {
   if($key==='attendance')return self::attendanceList($filters);
-  $m=self::meta($key);$table=$m['table'];$sql='SELECT * FROM '.$table.' WHERE tenant_id=?';$params=[TenantContext::id()];
+  $m=self::meta($key);$table=$m['table'];$select=$m['select'];$sql='SELECT '.$select.' FROM '.$table.' WHERE tenant_id=?';$params=[TenantContext::id()];
   $q=trim((string)($filters['q']??''));
   if($q!==''){
    $like='%'.$q.'%';
@@ -130,7 +130,7 @@ final class TuitionService {
  }
  public static function find(string $key,string|int $id):?array {
   if($key==='attendance')return self::attendanceFind((string)$id);
-  $m=self::meta($key);$q=Database::connection()->prepare('SELECT * FROM '.$m['table'].' WHERE tenant_id=? AND id=? LIMIT 1');$q->execute([TenantContext::id(),$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
+  $m=self::meta($key);$q=Database::connection()->prepare('SELECT '.$m['select'].' FROM '.$m['table'].' WHERE tenant_id=? AND id=? LIMIT 1');$q->execute([TenantContext::id(),$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
   if(!$row)return null;
   if($key==='students')$row['children']=self::children((int)$row['id']);
   if($key==='fees')$row=self::localizePaymentRow($row);
@@ -193,21 +193,25 @@ final class TuitionService {
  }
  private static function localizePaymentRow(array $row):array {
   $local=self::paymentLocalDateTime($row);
+  unset($row['raw_data']);
   $row['paid_on_stored']=$row['paid_on']??null;
   $row['paid_on']=$local->format('Y-m-d H:i:s');
   $row['paid_on_local']=$row['paid_on'];
   return $row;
  }
- public static function receivedPayments(string $start,string $end,array $filters=[]):array {
+ public static function receivedPayments(string $start,string $end,array $filters=[],bool $includeDetails=false):array {
   $timezone=new \DateTimeZone('Asia/Kolkata');
   // Imported Firestore timestamps may be stored using UTC wall-clock values.
   // Fetch a safe storage window, then decide each payment's exact IST date in PHP.
   $from=(new DateTimeImmutable($start,$timezone))->modify('-2 days')->format('Y-m-d H:i:s');
   $until=(new DateTimeImmutable($end,$timezone))->modify('+2 days')->format('Y-m-d H:i:s');
-  $needsStudentFilter=!empty($filters['batch_id'])||!empty($filters['class_name']);
+  $needsStudentFilter=$includeDetails||!empty($filters['batch_id'])||!empty($filters['class_name']);
   $join=$needsStudentFilter?' JOIN students s ON s.id=p.student_id AND s.tenant_id=p.tenant_id':'';
   // Dashboard aggregation does not need the full payment row or student name.
-  $sql='SELECT p.id,p.student_id,p.amount,p.paid_on,p.raw_data
+  $columns=$includeDetails
+   ?'p.id,p.student_id,p.amount,p.fee_month,p.paid_on,p.method,p.note,p.raw_data,s.name AS student_name,s.class_name AS student_class'
+   :'p.id,p.student_id,p.amount,p.paid_on,p.raw_data';
+  $sql='SELECT '.$columns.'
    FROM fee_payments p'.$join.'
    WHERE p.tenant_id=? AND p.paid_on>=? AND p.paid_on<?';
   $params=[TenantContext::id(),$from,$until];
@@ -224,6 +228,7 @@ final class TuitionService {
   foreach($q->fetchAll(PDO::FETCH_ASSOC) as $row){
    $local=self::paymentLocalDateTime($row);$localDate=$local->format('Y-m-d');
    if($localDate<$start||$localDate>=$end)continue;
+   unset($row['raw_data']);
    $row['paid_on_local']=$local->format('Y-m-d H:i:s');$row['local_paid_date']=$localDate;$out[]=$row;
   }
   return $out;
@@ -392,22 +397,84 @@ final class TuitionService {
   }
  }
  private static function replaceChildren(int $familyId,array $children):void {
-  $db=Database::connection();$db->prepare('DELETE FROM student_children WHERE tenant_id=? AND family_id=?')->execute([TenantContext::id(),$familyId]);
-  if(!$children){$s=self::find('students',$familyId);$children=[['id'=>$familyId,'name'=>$s['name']??'Student','class_name'=>$s['class_name']??'','batch_id'=>$s['batch_id']??null,'is_active'=>1]];}
-  $q=$db->prepare('INSERT INTO student_children(tenant_id,id,family_id,name,class_name,batch_id,is_active,raw_data) VALUES(?,?,?,?,?,?,?,?)');
-  foreach($children as $c){$cid=(int)($c['id']??0);if($cid<=0||self::childIdExists($cid))$cid=self::nextChildId();
-   $q->execute([TenantContext::id(),$cid,$familyId,(string)($c['name']??''),(string)($c['class_name']??$c['className']??''),!empty($c['batch_id'])?(int)$c['batch_id']:(!empty($c['batchId'])?(int)$c['batchId']:null),isset($c['is_active'])?(int)(bool)$c['is_active']:1,json_encode($c,JSON_UNESCAPED_UNICODE)]);
+  $db=Database::connection();$tenantId=TenantContext::id();
+  $existingQuery=$db->prepare('SELECT id,name,class_name,batch_id,is_active FROM student_children WHERE tenant_id=? AND family_id=? ORDER BY id');
+  $existingQuery->execute([$tenantId,$familyId]);
+  $existingRows=[];
+  foreach($existingQuery->fetchAll(PDO::FETCH_ASSOC) as $row){
+   $existingRows[(int)$row['id']]=$row;
+  }
+  if(!$children){
+   if($existingRows)return;
+   $s=self::find('students',$familyId);
+   $children=[['id'=>$familyId,'name'=>$s['name']??'Student','class_name'=>$s['class_name']??'','batch_id'=>$s['batch_id']??null,'is_active'=>1]];
+  }
+  $keptIds=[];
+  $upsert=$db->prepare(
+   'INSERT INTO student_children(tenant_id,id,family_id,name,class_name,batch_id,is_active,raw_data)
+    VALUES(?,?,?,?,?,?,?,?)
+    ON DUPLICATE KEY UPDATE name=VALUES(name),class_name=VALUES(class_name),batch_id=VALUES(batch_id),is_active=VALUES(is_active),raw_data=VALUES(raw_data)'
+  );
+  foreach($children as $c){
+   $cid=(int)($c['id']??0);
+   $name=(string)($c['name']??'');
+   $className=(string)($c['class_name']??$c['className']??'');
+   $batchId=!empty($c['batch_id'])?(int)$c['batch_id']:(!empty($c['batchId'])?(int)$c['batchId']:null);
+   $isActive=isset($c['is_active'])?(int)(bool)$c['is_active']:1;
+   $belongsToFamily=$cid>0&&isset($existingRows[$cid]);
+   if($belongsToFamily){
+    $keptIds[$cid]=true;
+    $prev=$existingRows[$cid];
+    if(
+     (string)$prev['name']===$name
+     &&(string)$prev['class_name']===$className
+     &&($prev['batch_id']===null?null:(int)$prev['batch_id'])===$batchId
+     &&(int)$prev['is_active']===$isActive
+    ){
+     continue;
+    }
+   }elseif($cid<=0||self::childIdExists($cid)){
+    $cid=self::nextChildId();
+   }
+   $keptIds[$cid]=true;
+   $upsert->execute([$tenantId,$cid,$familyId,$name,$className,$batchId,$isActive,json_encode($c,JSON_UNESCAPED_UNICODE)]);
+  }
+  // Deactivate omitted children instead of deleting so historical attendance_records keep their student_id.
+  $removedIds=array_values(array_filter(
+   array_keys($existingRows),
+   static fn(int $existingId):bool=>!isset($keptIds[$existingId])&&(int)$existingRows[$existingId]['is_active']===1
+  ));
+  if($removedIds){
+   $marks=implode(',',array_fill(0,count($removedIds),'?'));
+   $db->prepare('UPDATE student_children SET is_active=0 WHERE tenant_id=? AND family_id=? AND id IN ('.$marks.')')
+      ->execute(array_merge([$tenantId,$familyId],$removedIds));
   }
  }
  private static function childIdExists(int $id):bool{$q=Database::connection()->prepare('SELECT 1 FROM student_children WHERE id=?');$q->execute([$id]);return(bool)$q->fetchColumn();}
  private static function nextChildId():int{return IdSequence::next('student_children');}
  public static function delete(string $key,string|int $id):void {
   PlanLimitService::assertCanManageRecords(TenantContext::id());
-  if($key==='attendance'){Database::connection()->prepare('DELETE FROM attendance_sessions WHERE tenant_id=? AND id=?')->execute([TenantContext::id(),(string)$id]);DashboardCache::invalidate();return;}
+  $tenantId=TenantContext::id();$db=Database::connection();
+  if($key==='attendance'){$db->prepare('DELETE FROM attendance_sessions WHERE tenant_id=? AND id=?')->execute([$tenantId,(string)$id]);DashboardCache::invalidate($tenantId);return;}
   $m=self::meta($key);
-  if($key==='students'){$q=Database::connection()->prepare('SELECT COUNT(*) FROM fee_payments WHERE tenant_id=? AND student_id=?');$q->execute([TenantContext::id(),$id]);if((int)$q->fetchColumn()>0){Database::connection()->prepare("UPDATE students SET status='inactive' WHERE tenant_id=? AND id=?")->execute([TenantContext::id(),$id]);DashboardCache::invalidate();return;}}
-  Database::connection()->prepare('DELETE FROM '.$m['table'].' WHERE tenant_id=? AND id=?')->execute([TenantContext::id(),$id]);
-  DashboardCache::invalidate();
+  if($key==='students'){$q=$db->prepare('SELECT COUNT(*) FROM fee_payments WHERE tenant_id=? AND student_id=?');$q->execute([$tenantId,$id]);if((int)$q->fetchColumn()>0){$db->prepare("UPDATE students SET status='inactive' WHERE tenant_id=? AND id=?")->execute([$tenantId,$id]);DashboardCache::invalidate($tenantId);return;}}
+  if($key==='fees'){
+   $db->beginTransaction();
+   try{
+    $ownerQuery=$db->prepare('SELECT student_id FROM fee_payments WHERE tenant_id=? AND id=? FOR UPDATE');
+    $ownerQuery->execute([$tenantId,$id]);$studentId=$ownerQuery->fetchColumn();
+    $db->prepare('DELETE FROM fee_payments WHERE tenant_id=? AND id=?')->execute([$tenantId,$id]);
+    if($studentId!==false&&(int)$studentId>0){
+     $latest=$db->prepare('SELECT MAX(paid_on) FROM fee_payments WHERE tenant_id=? AND student_id=?');
+     $latest->execute([$tenantId,(int)$studentId]);$lastPaid=$latest->fetchColumn();
+     $db->prepare('UPDATE students SET last_payment_date=? WHERE tenant_id=? AND id=?')
+        ->execute([$lastPaid===false?null:$lastPaid,$tenantId,(int)$studentId]);
+    }
+    $db->commit();DashboardCache::invalidate($tenantId);return;
+   }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+  }
+  $db->prepare('DELETE FROM '.$m['table'].' WHERE tenant_id=? AND id=?')->execute([$tenantId,$id]);
+  DashboardCache::invalidate($tenantId);
  }
  private static function saveAttendance(array $data,string|int|null $id):string {
   $db=Database::connection();$batch=(int)($data['batch_id']??0);$date=self::normalize('expense_date',$data['session_date']??date('Y-m-d'));
@@ -429,18 +496,18 @@ final class TuitionService {
   }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
  }
  private static function attendanceList(array $filters=[]):array {
-  $sql='SELECT * FROM attendance_sessions WHERE tenant_id=?';$p=[TenantContext::id()];
+  $sql='SELECT id,tenant_id,batch_id,batch_name,session_date,present_count,absent_count,total_students,raw_data,created_at,updated_at FROM attendance_sessions WHERE tenant_id=?';$p=[TenantContext::id()];
   if(!empty($filters['batch_id'])){$sql.=' AND batch_id=?';$p[]=(int)$filters['batch_id'];}
   if(!empty($filters['month'])&&preg_match('/^\d{4}-\d{2}$/',(string)$filters['month'])){$sql.=' AND DATE_FORMAT(session_date,"%Y-%m")=?';$p[]=$filters['month'];}
   if(!empty($filters['date_from'])){$sql.=' AND session_date>=?';$p[]=$filters['date_from'];}
   if(!empty($filters['date_to'])){$sql.=' AND session_date<=?';$p[]=$filters['date_to'];}
   if(!empty($filters['q'])){$sql.=' AND batch_name LIKE ?';$p[]='%'.trim((string)$filters['q']).'%';}
   $sql.=' ORDER BY session_date DESC LIMIT 1000';$q=Database::connection()->prepare($sql);$q->execute($p);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
-  foreach($rows as &$row){$records=json_decode((string)($row['raw_data']??''),true);$row['records']=is_array($records)?$records:[];}
+  foreach($rows as &$row){$records=json_decode((string)($row['raw_data']??''),true);$row['records']=is_array($records)?$records:[];unset($row['raw_data']);}
   unset($row);return $rows;
  }
  private static function attendanceFind(string $id):?array {
-  $q=Database::connection()->prepare('SELECT * FROM attendance_sessions WHERE tenant_id=? AND id=?');$q->execute([TenantContext::id(),$id]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row)return null;
+  $q=Database::connection()->prepare('SELECT id,tenant_id,batch_id,batch_name,session_date,present_count,absent_count,total_students,created_at,updated_at FROM attendance_sessions WHERE tenant_id=? AND id=?');$q->execute([TenantContext::id(),$id]);$row=$q->fetch(PDO::FETCH_ASSOC);if(!$row)return null;
   $r=Database::connection()->prepare('SELECT student_id,attendance_status FROM attendance_records WHERE tenant_id=? AND session_id=?');$r->execute([TenantContext::id(),$id]);$row['records']=$r->fetchAll(PDO::FETCH_KEY_PAIR);return $row;
  }
  public static function attendanceStudents(int $batchId):array {
