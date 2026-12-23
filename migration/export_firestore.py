@@ -76,7 +76,9 @@ def main():
     parser.add_argument("--output", help="Output JSONL path. Defaults to a timestamped file under migration/exports.")
     parser.add_argument("--project-id", help="Optional Firebase project ID for the manifest.")
     parser.add_argument("--page-size", type=int, default=PAGE_SIZE, help="Documents per Firestore read page (default: 200).")
+    parser.add_argument("--include-collections", nargs="+", help="Optional root collection IDs to export; nested subcollections under them are included. Defaults to all root collections.")
     args = parser.parse_args()
+    included_roots = set(args.include_collections or [])
     if args.page_size < 1 or args.page_size > 500:
         raise SystemExit("--page-size must be between 1 and 500")
     credential_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
@@ -98,6 +100,8 @@ def main():
     try:
         with output.open("w", encoding="utf-8") as writer:
             for collection in db.collections():
+                if included_roots and collection.id not in included_roots:
+                    continue
                 export_collection(db, collection, writer, summary, args.page_size)
                 writer.flush()
     except Exception as exc:
@@ -111,6 +115,7 @@ def main():
         "total_documents": sum(summary.values()),
         "duration_seconds": round(time.time() - started, 2),
         "page_size": args.page_size,
+        "included_root_collections": sorted(included_roots) if included_roots else "all",
         "note": "Read-only point-in-time-ish snapshot assembled during export; Firestore can continue to change while it runs. No live sync.",
     }
     manifest_path = output.with_suffix(".manifest.json")
