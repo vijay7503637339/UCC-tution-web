@@ -144,11 +144,15 @@ def main():
                     imported += 1; continue
                 try:
                     with connection.cursor() as cur:
-                        archive_sql = ("INSERT INTO firestore_document_archive(collection_path,document_id,parent_document_path,document_json) VALUES(%s,%s,%s,%s)"
-                            if args.only_new else
-                            "INSERT INTO firestore_document_archive(collection_path,document_id,parent_document_path,document_json) VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE document_json=VALUES(document_json),imported_at=CURRENT_TIMESTAMP")
-                        cur.execute(archive_sql,
-                            (collection_path, doc_id, rec.get("parent_document_path") or "", json.dumps(raw, ensure_ascii=False, separators=(",", ":"))))
+                        archive_data = {"collection_path": collection_path, "document_id": doc_id,
+                            "parent_document_path": rec.get("parent_document_path") or "",
+                            "document_json": json.dumps(raw, ensure_ascii=False, separators=(",", ":"))}
+                        if args.only_new:
+                            # A previously archived Firestore document is expected during incremental imports.
+                            # Skip only that duplicate archive key and continue checking its typed child rows.
+                            execute_insert_if_new(cur, "firestore_document_archive", archive_data)
+                        else:
+                            execute_upsert(cur, "firestore_document_archive", archive_data)
                         if collection_path in ("teachers", "batches", "students", "fees", "enquiries", "attendance", "expenses", "actionLogs") and "/" not in collection_path:
                             key = collection_path
                             if key == "teachers":
