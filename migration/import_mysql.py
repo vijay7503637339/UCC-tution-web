@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idempotent Firestore JSONL snapshot importer for the new UCC MySQL database."""
+"""Firestore JSONL importer with upsert and insert-only incremental modes."""
 from __future__ import annotations
 import argparse, json, os, sys, uuid
 from datetime import datetime, date, timezone, timedelta
@@ -111,7 +111,7 @@ def execute_write(cur, table, data, only_new, write_counts):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Import a previously exported Firestore JSONL snapshot into the NEW MySQL database.")
+    parser = argparse.ArgumentParser(description="Import a Firestore JSONL snapshot into the configured UCC MySQL database.")
     parser.add_argument("export_file", help="Path to JSONL produced by export_firestore.py")
     parser.add_argument("--dry-run", action="store_true", help="Parse and count documents without writing to MySQL.")
     parser.add_argument("--only-new", action="store_true", help="Insert only records whose IDs/unique keys do not already exist; never update existing rows.")
