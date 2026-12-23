@@ -159,6 +159,7 @@ try {
  $db->prepare('DELETE FROM attendance_sessions WHERE id=?')->execute([date('Y-m-d').'_'.$batchId]);
  $db->prepare('DELETE FROM fee_adjustments WHERE id=?')->execute([$adjustmentId]);
  $db->prepare('DELETE FROM fee_payments WHERE id=?')->execute([$feeId]);
+ if(isset($atomicFee['payment']['id']))$db->prepare('DELETE FROM fee_payments WHERE id=?')->execute([(int)$atomicFee['payment']['id']]);
  $db->prepare('DELETE FROM enquiries WHERE id=?')->execute([$enquiryId]);
  $db->prepare('DELETE FROM expenses WHERE id=?')->execute([$expenseId]);
  $db->prepare('DELETE FROM action_logs WHERE id=?')->execute([$logId]);
@@ -167,7 +168,6 @@ try {
  $db->prepare('DELETE FROM batches WHERE id=?')->execute([$batchId]);
  $db->prepare('DELETE FROM teachers WHERE id=?')->execute([$teacherId]);
  if(isset($atomicFee['activity_log']['id']))$db->prepare('DELETE FROM action_logs WHERE id=?')->execute([(int)$atomicFee['activity_log']['id']]);
- if(isset($atomicFee['payment']['id']))$db->prepare('DELETE FROM fee_payments WHERE id=?')->execute([(int)$atomicFee['payment']['id']]);
  DashboardCache::invalidate(1);
  if(isset($tenantSlug))$db->prepare('DELETE FROM tenants WHERE slug=?')->execute([$tenantSlug]);
  TenantContext::reset();
