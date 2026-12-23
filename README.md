@@ -104,19 +104,27 @@ This step is optional and separate from normal web operation.
    python migration/import_mysql.py migration/exports/FIRESTORE_EXPORT.jsonl --dry-run
    ~~~
 
-6. After verifying .env points only to the new web MySQL database, run the import:
+6. For a **first import into a fresh database**, verify that .env points to that new web MySQL database and run:
 
    ~~~sh
    python migration/import_mysql.py migration/exports/FIRESTORE_EXPORT.jsonl
    ~~~
 
-7. Compare the source snapshot counts with MySQL:
+   For an **incremental import into an already populated database** (add only new Firestore IDs and leave existing rows untouched), run:
+
+   ~~~sh
+   python migration/import_mysql.py migration/exports/FIRESTORE_EXPORT.jsonl --only-new
+   ~~~
+
+   In --only-new mode, duplicate IDs/unique keys are skipped instead of updated. Existing attendance sessions and their attendance rows are preserved. If an existing family/student document now contains additional child profiles, previously unseen child IDs can still be inserted. The command output reports inserted and skipped-existing row counts by table. Do not omit --only-new when the requirement is strictly new records only.
+
+7. Compare the source snapshot counts with MySQL after import:
 
    ~~~sh
    python migration/verify_migration.py migration/exports/FIRESTORE_EXPORT.jsonl
    ~~~
 
-The exporter is read-only. The importer preserves original Firestore document IDs, imports the app's known collections into typed tables, and archives all root and nested documents in firestore_document_archive. Run the importer only after the SQL schema is installed. It is repeatable for the same snapshot; take a fresh backup before re-importing into a database that already has test edits.
+The exporter is read-only. The importer preserves original Firestore document IDs, imports the app's known collections into typed tables, and archives root and nested documents in firestore_document_archive. Run the importer only after the SQL schema is installed and a full backup is available. The --dry-run option parses/counts the snapshot only; it does not connect to MySQL or calculate duplicate IDs.
 
 **Important:** a JSONL export is a point-in-time snapshot, not a live mirror. New source changes made after export are not copied to MySQL. Retain the source Firebase project and a final read-only export only for migration reconciliation/rollback until sign-off. The commercial Flutter runtime on `TutionApp:commercialize-ucc` does not read or write Firebase.
 
