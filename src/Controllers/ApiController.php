@@ -15,6 +15,15 @@ use Ucc\Services\DashboardCache;
 
 final class ApiController {
  public function handle(string $method,string $path):never {
+  // Some shared-hosting WAF/LiteSpeed configurations reject raw PUT/DELETE
+  // requests before PHP can handle them. Accept these authenticated API
+  // mutations as POST + X-HTTP-Method-Override instead. Authorization and
+  // tenant scoping are still enforced by the individual API routes below.
+  if($method==='POST'){
+   $override=strtoupper(trim((string)($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE']??'')));
+   if(in_array($override,['PUT','DELETE'],true))$method=$override;
+  }
+
   if($method==='GET'&&$path==='/api/v1/health'){
    Response::json(['ok'=>true,'data'=>[
     'service'=>'ucc-tuition-web','api_version'=>'1','database'=>$this->databaseStatus()
